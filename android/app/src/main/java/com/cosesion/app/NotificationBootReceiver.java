@@ -1,4 +1,4 @@
-package com.cosesion.app;
+package com.cosession.app;
 
 import android.content.BroadcastReceiver;
 import android.content.Context;

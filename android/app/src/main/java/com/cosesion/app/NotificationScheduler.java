@@ -1,4 +1,4 @@
-package com.cosesion.app;
+package com.cosession.app;
 
 import android.app.AlarmManager;
 import android.app.PendingIntent;
