@@ -111,6 +111,9 @@ const Components = {
       ...(DB.can('manage_patients', user) || DB.can('view_patients', user) || DB.can('view_clinical', user)
         ? [{ id: 'pacientes', icon: Icons.users, label: 'Pacientes', path: '/pacientes' }]
         : []),
+      ...(DB.can('manage_billing', user)
+        ? [{ id: 'facturacion', icon: Icons.wallet, label: 'Facturación', path: '/facturacion' }]
+        : []),
       { id: 'comunidad', icon: Icons.community, label: 'Comunidad', path: '/comunidad' },
     ];
 
@@ -148,7 +151,7 @@ const Components = {
           ${content}
         </main>
 
-        <nav class="app-bottom-nav">${bottomTabsHtml}</nav>
+        <nav class="app-bottom-nav" style="grid-template-columns:repeat(${links.length},minmax(0,1fr))">${bottomTabsHtml}</nav>
       </div>`;
   }
 };

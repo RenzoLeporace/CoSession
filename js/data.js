@@ -6,20 +6,23 @@ const COMMUNITY_ROLES = {
     manage_patients: true,
     view_clinical: true,
     edit_clinical: true,
-    manage_agenda: true
+    manage_agenda: true,
+    manage_billing: true
   },
   Profesional: {
     manage_patients: true,
     view_clinical: true,
     edit_clinical: true,
-    manage_agenda: true
+    manage_agenda: true,
+    manage_billing: true
   },
   Analista: {
     view_clinical: true
   },
   Recepcionista: {
     manage_agenda: true,
-    manage_patients: true
+    manage_patients: true,
+    manage_billing: true
   },
   Observador: {
     view_patients: true
@@ -39,7 +42,7 @@ function escapeHTML(value) {
 const DB = {
   _activeUserId: null,
   _encryptionKey: null,
-  _vault: { patients: [], sessions: [], appointments: [], profile: {} },
+  _vault: { patients: [], sessions: [], appointments: [], invoices: [], profile: {} },
   _persisting: Promise.resolve(),
 
   _get(key) {
@@ -141,6 +144,7 @@ const DB = {
         patients,
         sessions: legacySessions.filter(session => ownedPatientIds.has(session.patientId)),
         appointments: legacyAppointments.filter(appointment => appointment.createdBy === user.id),
+        invoices: [],
         profile: {}
       };
       this._set(`vault_${user.id}`, await this._encrypt(vault, credentials.key));
@@ -204,8 +208,9 @@ const DB = {
     const encryptedVault = this._get(`vault_${user.id}`);
     const vault = encryptedVault
       ? await this._decrypt(encryptedVault, credentials.key)
-      : { patients: [], sessions: [], appointments: [], profile: {} };
+      : { patients: [], sessions: [], appointments: [], invoices: [], profile: {} };
     if (!vault.profile) vault.profile = {};
+    if (!Array.isArray(vault.invoices)) vault.invoices = [];
     this._activeUserId = user.id;
     this._encryptionKey = credentials.key;
     this._vault = vault;
@@ -222,7 +227,7 @@ const DB = {
   async activateUser(user, key) {
     this._activeUserId = user.id;
     this._encryptionKey = key;
-    this._vault = { patients: [], sessions: [], appointments: [], profile: {} };
+    this._vault = { patients: [], sessions: [], appointments: [], invoices: [], profile: {} };
     this._set('currentUser', user.id);
     await this._saveVault();
   },
@@ -231,7 +236,7 @@ const DB = {
   lock() {
     this._activeUserId = null;
     this._encryptionKey = null;
-    this._vault = { patients: [], sessions: [], appointments: [], profile: {} };
+    this._vault = { patients: [], sessions: [], appointments: [], invoices: [], profile: {} };
   },
   async logout() {
     await this._persisting;
@@ -284,7 +289,7 @@ const DB = {
   can(permission, user = this.getUser()) {
     if (!user) return false;
     if (user.communityStatus !== 'approved') {
-      return ['manage_patients', 'view_patients', 'view_clinical', 'edit_clinical', 'manage_agenda'].includes(permission);
+      return ['manage_patients', 'view_patients', 'view_clinical', 'edit_clinical', 'manage_agenda', 'manage_billing'].includes(permission);
     }
     return Boolean((COMMUNITY_ROLES[user.communityRole] || {})[permission]);
   },
@@ -380,6 +385,15 @@ const DB = {
     });
   },
   getAppointmentsByDate(dateStr) { return this._vault.appointments.filter(appointment => appointment.date === dateStr); },
+
+  getInvoices() { return this._vault.invoices; },
+  async saveInvoice(invoice) {
+    await this._updateVault(vault => {
+      const index = vault.invoices.findIndex(item => item.id === invoice.id);
+      if (index >= 0) vault.invoices[index] = invoice;
+      else vault.invoices.push(invoice);
+    });
+  },
 
   id() { return Date.now().toString(36) + Math.random().toString(36).slice(2, 7); }
 };
