@@ -52,6 +52,32 @@
 .billing-invoice-main { min-width: 0; }
 .billing-invoice-heading { display: flex; align-items: center; gap: 0.55rem; flex-wrap: wrap; }
 .billing-invoice-heading strong { color: var(--green-800); font-size: 0.84rem; }
+.billing-reminder-setting {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  padding: 0.85rem 1rem;
+  margin-bottom: 1.25rem;
+  border: 1px solid var(--border-card);
+  border-radius: var(--r-lg);
+  background: var(--bg-card);
+}
+.billing-reminder-setting label,
+.billing-arca-checkbox {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  color: var(--ink-2);
+  font-size: 0.86rem;
+  font-weight: 600;
+}
+.billing-reminder-options { display: flex; gap: 0.85rem; flex-wrap: wrap; }
+.billing-reminder-options label { font-size: 0.8rem; font-weight: 500; }
+.billing-reminder-options input:disabled { opacity: 0.55; }
+.billing-reminder-setting input,
+.billing-arca-checkbox input { accent-color: var(--green-700); }
+.billing-reminder-setting small { color: var(--ink-3); font-size: 0.76rem; }
+.billing-arca-checkbox { margin: 0.25rem 0 0.9rem; }
 .billing-patient { margin-top: 0.25rem; font-weight: 700; color: var(--ink-1); }
 .billing-detail { margin-top: 0.15rem; color: var(--ink-3); font-size: 0.8rem; }
 .billing-amount { white-space: nowrap; color: var(--green-900); }

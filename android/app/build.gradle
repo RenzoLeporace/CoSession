@@ -1,0 +1,43 @@
+plugins {
+    id 'com.android.application'
+}
+
+android {
+    namespace 'com.cosession.app'
+    compileSdk 34
+
+    defaultConfig {
+        applicationId 'com.cosession.app'
+        minSdk 23
+        targetSdk 34
+        versionCode 1
+        versionName '1.0.0'
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
+
+dependencies {
+    implementation 'androidx.biometric:biometric:1.1.0'
+    implementation 'androidx.webkit:webkit:1.12.1'
+}
+
+def webRoot = rootProject.projectDir.parentFile
+
+tasks.register('copyWebAssets', Copy) {
+    from(webRoot) {
+        include 'index.html'
+        include 'manifest.json'
+        include 'icon.svg'
+        include 'css/**'
+        include 'js/**'
+    }
+    into layout.projectDirectory.dir('src/main/assets/www')
+}
+
+tasks.named('preBuild').configure {
+    dependsOn tasks.named('copyWebAssets')
+}

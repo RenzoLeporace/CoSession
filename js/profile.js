@@ -2,6 +2,36 @@
 function renderProfile() {
   const user = DB.getUser();
   if (!user) { Router.navigate('/entrar'); return; }
+  const hasBiometricCredential = window.CoSessionBiometric && BiometricLogin.hasCredential();
+  const biometricAvailable = window.CoSessionBiometric && BiometricLogin.isAvailable();
+  const notificationsAvailable = LocalNotifications.isAvailable();
+  const notificationsEnabled = notificationsAvailable && LocalNotifications.areEnabled();
+  const biometricSection = window.CoSessionBiometric ? `
+    <div class="section-card">
+      <div class="section-card-header"><h2>${Icons.fingerprint} Acceso con huella</h2></div>
+      <div class="section-card-body biometric-settings">
+        <p>${hasBiometricCredential
+          ? 'El acceso biométrico está activado en este dispositivo.'
+          : 'Activá el acceso biométrico para volver a entrar sin escribir tu contraseña cada vez.'}</p>
+        ${hasBiometricCredential
+          ? `<button class="btn btn-outline btn-sm" onclick="disableBiometricLogin()">Desactivar huella</button>`
+          : (biometricAvailable
+            ? `<button class="btn btn-primary btn-sm" onclick="showBiometricSetup()">${Icons.fingerprint} Activar huella</button>`
+            : '<span class="form-hint">No hay biometría fuerte configurada o disponible en este dispositivo. Podés seguir entrando con contraseña.</span>')}
+      </div>
+    </div>` : '';
+  const notificationSection = notificationsAvailable ? `
+    <div class="section-card">
+      <div class="section-card-header"><h2>${Icons.bell} Notificaciones locales</h2></div>
+      <div class="section-card-body biometric-settings">
+        <p>${notificationsEnabled
+          ? 'Las notificaciones del sistema están activadas. Los turnos avisan 30 minutos antes.'
+          : 'Activá las notificaciones para recibir avisos de turnos y facturas aunque la app esté cerrada.'}</p>
+        ${notificationsEnabled
+          ? '<span class="badge badge-green">Activadas</span>'
+          : '<button class="btn btn-primary btn-sm" onclick="enableLocalNotifications()">Activar notificaciones</button>'}
+      </div>
+    </div>` : '';
 
   const content = `
     <div class="app-page-header">
@@ -61,7 +91,9 @@ function renderProfile() {
           <button type="submit" class="btn btn-primary">${Icons.check} Guardar cambios</button>
         </form>
       </div>
-    </div>`;
+    </div>
+    ${biometricSection}
+    ${notificationSection}`;
   document.getElementById('app').innerHTML = Components.appLayout('perfil', content);
 }
 
@@ -88,5 +120,80 @@ async function saveProfile(event) {
     renderProfile();
   } catch (error) {
     showToast(error.message || 'No se pudo guardar el perfil', 'error');
+  }
+}
+
+function showBiometricSetup() {
+  if (!window.BiometricLogin || !BiometricLogin.isAvailable()) {
+    showToast('La huella no está disponible en este dispositivo', 'error');
+    return;
+  }
+  const modalHtml = Components.modal(
+    'Activar acceso con huella',
+    `
+    <p>Confirmá tu contraseña una vez. Se guardará protegida por Android y solo podrá recuperarse tras validar tu huella.</p>
+    <div class="form-group">
+      <label class="form-label" for="biometricPassword">Contraseña de CoSesión</label>
+      <input id="biometricPassword" type="password" class="form-input" autocomplete="current-password" required>
+    </div>`,
+    `
+    <button class="btn btn-ghost" onclick="document.querySelector('.modal-overlay').remove()">Cancelar</button>
+    <button class="btn btn-primary" onclick="enableBiometricLogin()">Continuar</button>
+    `
+  );
+  document.body.insertAdjacentHTML('beforeend', modalHtml);
+  document.getElementById('biometricPassword').focus();
+}
+
+async function enableBiometricLogin() {
+  const input = document.getElementById('biometricPassword');
+  let password = input.value;
+  input.value = '';
+  try {
+    const currentUser = DB.getUser();
+    const account = currentUser && DB.getUsers().find(user => user.id === currentUser.id);
+    if (!password || !account || !await DB.unlockUser(account, password)) {
+      showToast('La contraseña ingresada no es correcta', 'error');
+      return;
+    }
+    const credential = { email: account.email, password };
+    try {
+      await BiometricLogin.enable(credential);
+    } finally {
+      credential.password = '';
+    }
+    document.querySelector('.modal-overlay').remove();
+    showToast('Acceso con huella activado en este dispositivo', 'success');
+    renderProfile();
+  } catch (error) {
+    showToast(error.message || 'No se pudo activar el acceso biométrico', 'error');
+  } finally {
+    password = '';
+  }
+}
+
+async function disableBiometricLogin() {
+  try {
+    await BiometricLogin.disable();
+    showToast('Acceso con huella desactivado', 'success');
+    renderProfile();
+  } catch (error) {
+    showToast(error.message || 'No se pudo desactivar el acceso biométrico', 'error');
+  }
+}
+
+async function enableLocalNotifications() {
+  try {
+    const granted = await LocalNotifications.requestPermission();
+    if (!granted) {
+      showToast('No se habilitaron las notificaciones. Podés permitirlas desde los ajustes de Android.', 'info');
+      renderProfile();
+      return;
+    }
+    await LocalNotifications.sync();
+    showToast('Notificaciones locales activadas', 'success');
+    renderProfile();
+  } catch (error) {
+    showToast(error.message || 'No se pudieron activar las notificaciones', 'error');
   }
 }

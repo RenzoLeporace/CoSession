@@ -3,6 +3,8 @@
 function renderLogin() {
   const app = document.getElementById('app');
   const lockedUser = DB.getLockedUser();
+  const canUseBiometrics = window.BiometricLogin &&
+    BiometricLogin.isAvailable() && BiometricLogin.hasCredential();
   app.innerHTML = `
     <div class="auth-page">
       <div class="auth-top-bar">
@@ -30,6 +32,13 @@ function renderLogin() {
           </div>
           <button type="submit" class="btn btn-primary" style="width:100%;margin-top:0.25rem">Ingresar</button>
         </form>
+
+        ${canUseBiometrics ? `
+          <button type="button" class="btn btn-outline biometric-login-button" onclick="handleBiometricLogin()">
+            ${Icons.fingerprint} Ingresar con huella
+          </button>
+          <p class="biometric-login-hint">Tu acceso se desbloquea de forma segura en este dispositivo.</p>
+        ` : ''}
 
         <div class="auth-footer-switch">
           ¿Todavía no tenés cuenta? <button onclick="Router.navigate('/crear-cuenta')">Creala gratis</button>
@@ -144,9 +153,32 @@ async function handleLogin(e) {
       return;
     }
     showToast(`¡Bienvenido/a, ${user.name}!`, 'success');
+    refreshLocalNotifications();
     Router.navigate('/app');
   } catch (error) {
     showToast(error.message || 'No se pudo descifrar tu información local', 'error');
+  }
+}
+
+async function handleBiometricLogin() {
+  if (!window.BiometricLogin) return;
+  let credential = null;
+  try {
+    credential = await BiometricLogin.unlock();
+    const email = String(credential.email || '').trim().toLowerCase();
+    const user = DB.getUsers().find(account => account.email.toLowerCase() === email);
+    if (!user || typeof credential.password !== 'string' || !await DB.unlockUser(user, credential.password)) {
+      await BiometricLogin.disable();
+      showToast('El acceso biométrico ya no coincide con esta cuenta. Ingresá con tu contraseña.', 'error');
+      return;
+    }
+    showToast(`¡Bienvenido/a, ${user.name}!`, 'success');
+    refreshLocalNotifications();
+    Router.navigate('/app');
+  } catch (error) {
+    showToast(error.message || 'No se pudo validar la huella', 'error');
+  } finally {
+    if (credential) credential.password = '';
   }
 }
 

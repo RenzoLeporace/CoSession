@@ -493,6 +493,7 @@ async function confirmDeletePatient(id) {
       return;
     }
     showToast('Paciente eliminado', 'success');
+    refreshLocalNotifications();
     Router.navigate('/pacientes');
   }
 }

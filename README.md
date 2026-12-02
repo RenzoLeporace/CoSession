@@ -27,3 +27,13 @@ La aplicación está publicada en [GitHub Pages](https://renzoleporace.github.io
 - Esta versión usa `localStorage`: cuentas, aprobaciones y roles solo existen en el navegador actual. No hay sincronización entre dispositivos ni intercambio de fichas entre cuentas. Los permisos de interfaz no reemplazan controles de acceso en un servidor.
 - No usar con información clínica real ni como sistema de producción. Para colaboración real se necesita un backend con autenticación y autorización del lado del servidor, almacenamiento cifrado y gestión de claves.
 - Si el navegador contiene datos de una versión anterior, la app intenta cifrarlos durante la actualización con las contraseñas que estaban guardadas localmente. Si la migración no puede completarse, muestra un error y no carga esos datos.
+
+## APK Android local
+
+- El proyecto nativo está en `android/`. Requiere Android Studio/SDK con Android 14 (API 34), JDK 17 o superior y conexión para descargar Gradle y las dependencias en la primera compilación.
+- Desde Windows, abrí una terminal en `android` y ejecutá `.\gradlew.bat assembleDebug` (o abrí esa carpeta en Android Studio). El APK de prueba queda en `android/app/build/outputs/apk/debug/app-debug.apk`.
+- La aplicación empaqueta los archivos web y los sirve desde un origen HTTPS local; no necesita conexión a internet para funcionar. Para instalar el APK con ADB, desde `android`: `adb install -r app/build/outputs/apk/debug/app-debug.apk`.
+- Para activar la huella, iniciá sesión, abrí Perfil y confirmá la contraseña de CoSesión. La credencial queda cifrada con una clave de Android Keystore que exige biometría fuerte para cada uso. Si la huella deja de estar disponible, se puede ingresar con contraseña y volver a configurar el acceso.
+- En Perfil podés habilitar las notificaciones del sistema. La APK avisa 30 minutos antes de una sesión y, si un comprobante sigue sin marcarse como emitido en ARCA, recuerda a los 30 minutos, 24 y 48 horas desde su registro. En Facturación se pueden desactivar los tres avisos juntos o cada plazo por separado. Android puede demorar avisos por ahorro de batería.
+- La cuenta y los datos de la APK se guardan por separado de los del navegador/GitHub Pages. No se sincronizan ni se migran automáticamente; hay que crear o abrir la cuenta en la APK.
+- El APK es una compilación de depuración, adecuada para instalar y probar, no una publicación firmada para Play Store.

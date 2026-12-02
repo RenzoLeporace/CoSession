@@ -11,6 +11,8 @@ const AppBilling = {
       b.date.localeCompare(a.date) || b.createdAt.localeCompare(a.createdAt)
     );
     const pending = invoices.filter(invoice => invoice.status === 'pending');
+    const notificationPreferences = DB.getNotificationPreferences();
+    const arcaReminderEnabled = notificationPreferences.arcaReminderEnabled;
     const total = invoices.reduce((sum, invoice) => sum + Number(invoice.amount), 0);
     const pendingTotal = pending.reduce((sum, invoice) => sum + Number(invoice.amount), 0);
     const visibleInvoices = this.statusFilter === 'all'
@@ -30,6 +32,27 @@ const AppBilling = {
         <strong>Registro interno</strong>
         <span>Estos comprobantes sirven para tu control. No son facturas fiscales y no se envían a ARCA/AFIP.</span>
       </div>
+      ${LocalNotifications.isAvailable() ? `
+        <div class="billing-reminder-setting">
+          <label>
+            <input type="checkbox" ${arcaReminderEnabled ? 'checked' : ''} onchange="AppBilling.setArcaReminderEnabled(this.checked)">
+            <span>Activar los recordatorios de ARCA</span>
+          </label>
+          <div class="billing-reminder-options">
+            ${[
+              ['30m', '30 minutos'],
+              ['24h', '24 horas'],
+              ['48h', '48 horas']
+            ].map(([key, label]) => `
+              <label>
+                <input type="checkbox" ${notificationPreferences.arcaReminderDelays[key] ? 'checked' : ''}
+                  ${arcaReminderEnabled ? '' : 'disabled'}
+                  onchange="AppBilling.setArcaReminderDelayEnabled('${key}', this.checked)">
+                <span>${label} después de registrar</span>
+              </label>`).join('')}
+          </div>
+          <small>Desactivá todos con el interruptor principal o cada plazo por separado. La app no emite facturas ni se conecta con ARCA.</small>
+        </div>` : ''}
       <div class="stats-grid billing-stats">
         ${Components.stat(Icons.fileText, invoices.length, 'Comprobantes registrados', 'green')}
         ${Components.stat(Icons.wallet, this.formatMoney(total), 'Total facturado', 'dark')}
@@ -86,6 +109,7 @@ const AppBilling = {
           <div class="billing-invoice-heading">
             <strong>${escapeHTML(invoice.number)}</strong>
             <span class="badge ${statusClass}">${statusLabel}</span>
+            <span class="badge ${invoice.arcaIssued ? 'badge-green' : 'badge-amber'}">${invoice.arcaIssued ? 'ARCA ✓' : 'Pendiente ARCA'}</span>
           </div>
           <div class="billing-patient">${escapeHTML(invoice.patientName)}</div>
           <div class="billing-detail">${escapeHTML(invoice.service)} · ${coverage} · ${DateUtil.formatShort(invoice.date)}</div>
@@ -93,6 +117,7 @@ const AppBilling = {
         <strong class="billing-amount">${this.formatMoney(invoice.amount)}</strong>
         <div class="billing-actions">
           <button class="btn btn-outline btn-sm" onclick="AppBilling.downloadInvoicePDF('${invoice.id}')">${Icons.download} Descargar PDF</button>
+          <button class="btn btn-outline btn-sm" onclick="AppBilling.toggleArcaIssued('${invoice.id}')">${invoice.arcaIssued ? 'Desmarcar ARCA' : 'Marcar emitida en ARCA'}</button>
           ${invoice.status === 'pending'
             ? `<button class="btn btn-primary btn-sm" onclick="AppBilling.markPaid('${invoice.id}')">Marcar pagado</button>`
             : ''}
@@ -152,6 +177,10 @@ const AppBilling = {
           </select>
         </div>
       </div>
+      <label class="billing-arca-checkbox">
+        <input id="billingArcaIssued" type="checkbox">
+        <span>Ya emití esta factura en ARCA</span>
+      </label>
       <p class="billing-modal-note">Se guardará cifrado en este dispositivo. El número generado es interno, no fiscal.</p>
       `,
       `
@@ -185,6 +214,8 @@ const AppBilling = {
     const year = date.slice(0, 4);
     const sequence = invoices.filter(invoice => invoice.date.startsWith(year)).length + 1;
     const status = document.getElementById('billingStatus').value;
+    const createdAt = new Date().toISOString();
+    const arcaIssued = document.getElementById('billingArcaIssued').checked;
     const invoice = {
       id: DB.id(),
       number: `INT-${year}-${String(sequence).padStart(4, '0')}`,
@@ -195,8 +226,10 @@ const AppBilling = {
       amount,
       paymentType: document.getElementById('billingCoverage').value,
       status,
-      createdAt: new Date().toISOString(),
-      paidAt: status === 'paid' ? new Date().toISOString() : null
+      createdAt,
+      paidAt: status === 'paid' ? createdAt : null,
+      arcaIssued,
+      arcaIssuedAt: arcaIssued ? createdAt : null
     };
 
     try {
@@ -207,7 +240,56 @@ const AppBilling = {
     }
     document.querySelector('.modal-overlay').remove();
     showToast('Comprobante registrado', 'success');
+    refreshLocalNotifications();
     this.render();
+  },
+
+  async toggleArcaIssued(id) {
+    if (!DB.requirePermission('manage_billing')) return;
+    const existing = DB.getInvoices().find(item => item.id === id);
+    if (!existing) return;
+    const arcaIssued = !existing.arcaIssued;
+    const invoice = {
+      ...existing,
+      arcaIssued,
+      arcaIssuedAt: arcaIssued ? new Date().toISOString() : null
+    };
+    try {
+      await DB.saveInvoice(invoice);
+    } catch (error) {
+      showToast(error.message || 'No se pudo actualizar el estado de ARCA', 'error');
+      return;
+    }
+    showToast(arcaIssued ? 'Factura marcada como emitida en ARCA' : 'Factura marcada como pendiente de ARCA', 'success');
+    refreshLocalNotifications();
+    this.render();
+  },
+
+  async setArcaReminderEnabled(enabled) {
+    if (!DB.requirePermission('manage_billing')) return;
+    try {
+      await DB.saveNotificationPreferences({ arcaReminderEnabled: enabled });
+      refreshLocalNotifications();
+      showToast(enabled ? 'Aviso de facturas ARCA activado' : 'Aviso de facturas ARCA desactivado', 'success');
+    } catch (error) {
+      showToast(error.message || 'No se pudo guardar la preferencia de avisos', 'error');
+      this.render();
+    }
+  },
+
+  async setArcaReminderDelayEnabled(delay, enabled) {
+    if (!DB.requirePermission('manage_billing')) return;
+    if (!['30m', '24h', '48h'].includes(delay)) return;
+    const preferences = DB.getNotificationPreferences();
+    preferences.arcaReminderDelays[delay] = enabled;
+    try {
+      await DB.saveNotificationPreferences(preferences);
+      refreshLocalNotifications();
+      showToast(enabled ? `Aviso ARCA de ${delay} activado` : `Aviso ARCA de ${delay} desactivado`, 'success');
+    } catch (error) {
+      showToast(error.message || 'No se pudo guardar la preferencia de avisos', 'error');
+      this.render();
+    }
   },
 
   async markPaid(id) {

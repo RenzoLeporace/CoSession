@@ -179,6 +179,7 @@ const AppAgenda = {
     }
     document.querySelector('.modal-overlay').remove();
     showToast(`Turno agendado a las ${appointment.time}`, 'success');
+    refreshLocalNotifications();
     this.render();
   },
 
@@ -256,6 +257,7 @@ const AppAgenda = {
     }
     document.querySelector('.modal-overlay').remove();
     showToast('Turno eliminado', 'success');
+    refreshLocalNotifications();
     this.render();
   }
 };
