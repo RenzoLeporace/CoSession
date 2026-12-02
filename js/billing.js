@@ -16,6 +16,7 @@ const AppBilling = {
     const visibleInvoices = this.statusFilter === 'all'
       ? invoices
       : invoices.filter(invoice => invoice.status === this.statusFilter);
+    const currentMonth = DateUtil.today().slice(0, 7);
 
     const content = `
       <div class="app-page-header">
@@ -34,6 +35,20 @@ const AppBilling = {
         ${Components.stat(Icons.wallet, this.formatMoney(total), 'Total facturado', 'dark')}
         ${Components.stat(Icons.bell, this.formatMoney(pendingTotal), `${pending.length} pendientes de cobro`, 'amber')}
       </div>
+      <section class="billing-exports" aria-label="Descargas e informes">
+        <div class="billing-exports-copy">
+          <strong>Descargas e informes</strong>
+          <span>Los PDF se generan en este dispositivo; tus datos no se envían a terceros.</span>
+        </div>
+        <div class="billing-export-controls">
+          <button class="btn btn-outline btn-sm" onclick="AppBilling.downloadHistoryPDF()">${Icons.fileText} Historial PDF</button>
+          <label class="billing-month-picker">
+            <span>Mes</span>
+            <input id="billingReportMonth" type="month" class="form-input" value="${currentMonth}" aria-label="Mes del informe financiero">
+          </label>
+          <button class="btn btn-primary btn-sm" onclick="AppBilling.downloadMonthlyPDF()">${Icons.download} Informe mensual PDF</button>
+        </div>
+      </section>
       <div class="section-card">
         <div class="section-card-header billing-history-header">
           <h2>${Icons.fileText} Historial de facturación</h2>
@@ -77,7 +92,7 @@ const AppBilling = {
         </div>
         <strong class="billing-amount">${this.formatMoney(invoice.amount)}</strong>
         <div class="billing-actions">
-          <button class="btn btn-outline btn-sm" onclick="AppBilling.printInvoice('${invoice.id}')">Imprimir</button>
+          <button class="btn btn-outline btn-sm" onclick="AppBilling.downloadInvoicePDF('${invoice.id}')">${Icons.download} Descargar PDF</button>
           ${invoice.status === 'pending'
             ? `<button class="btn btn-primary btn-sm" onclick="AppBilling.markPaid('${invoice.id}')">Marcar pagado</button>`
             : ''}
@@ -215,44 +230,41 @@ const AppBilling = {
     this.render();
   },
 
-  printInvoice(id) {
+  downloadInvoicePDF(id) {
     if (!DB.requirePermission('manage_billing')) return;
     const invoice = DB.getInvoices().find(item => item.id === id);
     if (!invoice) {
       showToast('No se encontró el comprobante', 'error');
       return;
     }
-    const user = DB.getUser();
-    const printWindow = window.open('', '_blank');
-    if (!printWindow) {
-      showToast('Permití las ventanas emergentes para imprimir el comprobante', 'error');
+    try {
+      BillingPdf.downloadInvoice(invoice, DB.getUser());
+    } catch (error) {
+      showToast(error.message || 'No se pudo generar el PDF', 'error');
+    }
+  },
+
+  downloadHistoryPDF() {
+    if (!DB.requirePermission('manage_billing')) return;
+    try {
+      BillingPdf.downloadHistory(DB.getInvoices(), DB.getUser());
+    } catch (error) {
+      showToast(error.message || 'No se pudo generar el PDF del historial', 'error');
+    }
+  },
+
+  downloadMonthlyPDF() {
+    if (!DB.requirePermission('manage_billing')) return;
+    const month = document.getElementById('billingReportMonth').value;
+    if (!/^\d{4}-\d{2}$/.test(month)) {
+      showToast('Elegí un mes válido para el informe', 'error');
       return;
     }
-    printWindow.opener = null;
-    printWindow.document.write(`<!doctype html>
-      <html lang="es"><head><meta charset="utf-8"><title>${escapeHTML(invoice.number)}</title>
-      <style>
-        body{font:16px Arial,sans-serif;color:#17231c;max-width:720px;margin:48px auto;padding:0 24px}
-        h1{color:#0e2e20} .muted{color:#66736b}.box{border:1px solid #d5ded8;border-radius:10px;padding:20px;margin:20px 0}
-        .line{display:flex;justify-content:space-between;gap:20px;padding:9px 0;border-bottom:1px solid #e8ede9}
-        .amount{font-size:1.35rem;font-weight:bold}.notice{font-size:.85rem;color:#59665d;margin-top:30px}
-        @media print{body{margin:0 auto}}
-      </style></head><body>
-      <h1>Comprobante interno</h1>
-      <p class="muted">${escapeHTML(invoice.number)} · ${DateUtil.formatShort(invoice.date)}</p>
-      <div class="box">
-        <div class="line"><strong>Profesional</strong><span>${escapeHTML(user.name)}</span></div>
-        ${user.institution ? `<div class="line"><strong>Institución</strong><span>${escapeHTML(user.institution)}</span></div>` : ''}
-        <div class="line"><strong>Paciente</strong><span>${escapeHTML(invoice.patientName)}</span></div>
-        <div class="line"><strong>Concepto</strong><span>${escapeHTML(invoice.service)}</span></div>
-        <div class="line"><strong>Cobertura</strong><span>${invoice.paymentType === 'obra_social' ? 'Obra Social' : 'Particular'}</span></div>
-        <div class="line"><strong>Estado</strong><span>${invoice.status === 'paid' ? 'Pagado' : 'Pendiente'}</span></div>
-        <div class="line amount"><strong>Total</strong><span>${this.formatMoney(invoice.amount)}</span></div>
-      </div>
-      <p class="notice">Documento de control interno. No es una factura fiscal ni un comprobante emitido por ARCA/AFIP.</p>
-      <script>window.onload=function(){window.print()}<\/script>
-      </body></html>`);
-    printWindow.document.close();
+    try {
+      BillingPdf.downloadMonthlyReport(DB.getInvoices(), DB.getUser(), month);
+    } catch (error) {
+      showToast(error.message || 'No se pudo generar el informe PDF', 'error');
+    }
   },
 
   formatMoney(value) {
