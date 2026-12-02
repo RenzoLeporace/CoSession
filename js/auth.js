@@ -15,7 +15,7 @@ function renderLogin() {
       <div class="auth-card">
         <div class="auth-card-head">
           <h1>Ingresá a tu consultorio</h1>
-          <p>Accedé a tu agenda y a tus fichas cifradas en este dispositivo.</p>
+          <p>${DB._cloudMode ? 'Ingresá a tu cuenta y a los informes autorizados de tu comunidad.' : 'Accedé a tu agenda y a tus fichas cifradas en este dispositivo.'}</p>
         </div>
 
         <form class="auth-form" id="loginForm" onsubmit="handleLogin(event)">
@@ -139,6 +139,13 @@ async function handleLogin(e) {
   const password = document.getElementById('loginPassword').value;
 
   try {
+    if (DB._cloudMode) {
+      const user = await DB.cloudLogin(email, password);
+      showToast(`¡Bienvenido/a, ${user.name || user.email}!`, 'success');
+      refreshLocalNotifications();
+      Router.navigate(user.communityStatus === 'approved' ? '/app' : '/comunidad');
+      return;
+    }
     const user = DB.getUsers().find(account => account.email.toLowerCase() === email);
     if (!user) {
       showToast('No encontramos una cuenta con ese correo', 'error');
@@ -166,15 +173,19 @@ async function handleBiometricLogin() {
   try {
     credential = await BiometricLogin.unlock();
     const email = String(credential.email || '').trim().toLowerCase();
-    const user = DB.getUsers().find(account => account.email.toLowerCase() === email);
-    if (!user || typeof credential.password !== 'string' || !await DB.unlockUser(user, credential.password)) {
-      await BiometricLogin.disable();
-      showToast('El acceso biométrico ya no coincide con esta cuenta. Ingresá con tu contraseña.', 'error');
-      return;
+    let user;
+    if (DB._cloudMode) user = await DB.cloudLogin(email, credential.password);
+    else {
+      user = DB.getUsers().find(account => account.email.toLowerCase() === email);
+      if (!user || typeof credential.password !== 'string' || !await DB.unlockUser(user, credential.password)) {
+        await BiometricLogin.disable();
+        showToast('El acceso biométrico ya no coincide con esta cuenta. Ingresá con tu contraseña.', 'error');
+        return;
+      }
     }
     showToast(`¡Bienvenido/a, ${user.name}!`, 'success');
     refreshLocalNotifications();
-    Router.navigate('/app');
+    Router.navigate(DB._cloudMode && user.communityStatus !== 'approved' ? '/comunidad' : '/app');
   } catch (error) {
     showToast(error.message || 'No se pudo validar la huella', 'error');
   } finally {
@@ -192,6 +203,23 @@ async function handleSignup(e) {
 
   if (password.length < 8) {
     showToast('La contraseña debe tener al menos 8 caracteres', 'error');
+    return;
+  }
+
+  if (DB._cloudMode) {
+    try {
+      const result = await DB.cloudSignup({ name, email, password, profession, communityCode });
+      if (result && result.confirmationRequired) {
+        showToast('Cuenta creada. Confirmá el correo y después ingresá para unirte a la comunidad.', 'info');
+        Router.navigate('/entrar');
+        return;
+      }
+      const user = result;
+      showToast(`Cuenta en la nube creada. Bienvenida/o, ${user.name || name}.`, 'success');
+      Router.navigate(user.communityStatus === 'approved' ? '/app' : '/comunidad');
+    } catch (error) {
+      showToast(error.message || 'No se pudo crear la cuenta en el servidor', 'error');
+    }
     return;
   }
 

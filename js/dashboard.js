@@ -44,8 +44,9 @@ function renderDashboard() {
       .map(a => {
         const p = patients.find(x => x.id === a.patientId);
         const name = p ? p.name : 'Paciente';
-        const typeClass = a.paymentType === 'obra_social' ? 'badge-blue' : 'badge-amber';
-        const typeLabel = a.paymentType === 'obra_social' ? 'Obra Social' : 'Particular';
+        const canSeeFinancialData = !DB._cloudMode || a._localFinancialData;
+        const typeClass = canSeeFinancialData && a.paymentType === 'obra_social' ? 'badge-blue' : 'badge-amber';
+        const typeLabel = canSeeFinancialData ? (a.paymentType === 'obra_social' ? 'Obra Social' : 'Particular') : 'Datos privados';
         return `
           <div class="patient-row" onclick="AppAgenda.viewAppointment('${escapeHTML(a.id)}')">
             <div style="font-family:monospace;font-weight:800;font-size:1rem;color:var(--green-800);min-width:3.5rem">${escapeHTML(a.time)}</div>
@@ -55,7 +56,7 @@ function renderDashboard() {
             </div>
             <div class="patient-badges">
               <span class="badge ${typeClass}">${typeLabel}</span>
-              <span class="badge ${a.paid ? 'badge-green' : 'badge-amber'}">${a.paid ? 'Pagado' : 'Pendiente'}</span>
+              ${canSeeFinancialData ? `<span class="badge ${a.paid ? 'badge-green' : 'badge-amber'}">${a.paid ? 'Pagado' : 'Pendiente'}</span>` : '<span class="badge badge-dark">Cobro privado</span>'}
             </div>
           </div>`;
       }).join('');

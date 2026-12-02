@@ -61,9 +61,12 @@ const Components = {
   appointmentEvent(appt) {
     const patient = DB.getPatients().find(p => p.id === appt.patientId);
     const name = escapeHTML(patient ? patient.name : 'Paciente');
-    const typeClass = appt.paymentType === 'obra_social' ? 'agenda-event--os' : 'agenda-event--particular';
-    const typeLabel = appt.paymentType === 'obra_social' ? 'Obra Social' : 'Particular';
-    const paidBadge = appt.paid ? `<span class="badge badge-green">Pagado</span>` : `<span class="badge badge-amber">Pendiente</span>`;
+    const canSeeFinancialData = !DB._cloudMode || appt._localFinancialData;
+    const typeClass = canSeeFinancialData && appt.paymentType === 'obra_social' ? 'agenda-event--os' : 'agenda-event--particular';
+    const typeLabel = canSeeFinancialData ? (appt.paymentType === 'obra_social' ? 'Obra Social' : 'Particular') : 'Datos privados';
+    const paidBadge = canSeeFinancialData
+      ? (appt.paid ? `<span class="badge badge-green">Pagado</span>` : `<span class="badge badge-amber">Pendiente</span>`)
+      : `<span class="badge badge-dark">Cobro privado</span>`;
 
     return `
       <div class="agenda-event ${typeClass}" onclick="event.stopPropagation(); AppAgenda.viewAppointment('${escapeHTML(appt.id)}')">

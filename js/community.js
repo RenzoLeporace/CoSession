@@ -43,7 +43,7 @@ function renderIndividualCommunityOptions() {
     </div>
     <div class="section-card">
       <div class="section-card-body" style="color:var(--ink-2)">
-        <strong>Modo demo local:</strong> las cuentas, solicitudes y aprobaciones se guardan en este navegador. No se sincronizan entre dispositivos ni comparten fichas clínicas con otros usuarios.
+        ${DB._cloudMode ? '<strong>Modo de prueba con Supabase:</strong> solo se comparten los informes con integrantes aprobados de esta comunidad. La agenda permanece privada hasta que el coordinador la habilite.' : '<strong>Modo demo local:</strong> las cuentas, solicitudes y aprobaciones se guardan en este navegador. No se sincronizan entre dispositivos ni comparten fichas clínicas con otros usuarios.'}
       </div>
     </div>`;
   document.getElementById('app').innerHTML = Components.appLayout('comunidad', content);
@@ -113,8 +113,8 @@ function renderCommunityMembers(user, community) {
         <ul style="margin-bottom:1rem;color:var(--ink-2)">
           <li><strong>Profesional:</strong> administra pacientes, agenda y evoluciones clínicas.</li>
           <li><strong>Analista:</strong> consulta información clínica sin editarla.</li>
-          <li><strong>Recepcionista:</strong> administra agenda y datos básicos de pacientes, sin acceso a fichas clínicas.</li>
-          <li><strong>Observador:</strong> consulta solo el directorio, sin acceso a las fichas clínicas.</li>
+          <li><strong>Recepcionista:</strong> ${DB._cloudMode ? 'no administra la agenda ni accede a fichas clínicas compartidas en este piloto.' : 'administra agenda y datos básicos de pacientes, sin acceso a fichas clínicas.'}</li>
+          <li><strong>Observador:</strong> ${DB._cloudMode ? 'no accede a fichas clínicas compartidas en este piloto.' : 'consulta solo el directorio, sin acceso a las fichas clínicas.'}</li>
         </ul>
         ${members.filter(({ user: member }) => member.id !== user.id).map(({ membership, user: member }) => `
           <div class="community-member-card">
@@ -132,13 +132,25 @@ function renderCommunityMembers(user, community) {
       </div>
     </div>` : '';
 
+  const agendaSharingHtml = DB._cloudMode && SupabasePilot.config.allowAgendaSharing && DB.can('manage_roles', user) ? `
+    <div class="section-card">
+      <div class="section-card-header"><h2>${Icons.calendar} Agenda compartida</h2></div>
+      <div class="section-card-body">
+        <p style="margin-bottom:0.75rem;color:var(--ink-2)">Es opcional. Al activarla, los turnos de esta comunidad se sincronizan entre sus integrantes con permiso de agenda.</p>
+        <label style="display:flex;align-items:center;gap:0.6rem">
+          <input type="checkbox" ${community.shareAgenda ? 'checked' : ''} onchange="toggleCommunityAgendaSharing(this.checked)">
+          Compartir agenda de la comunidad
+        </label>
+      </div>
+    </div>` : '';
+
   const content = `
     <div class="app-page-header">
       <div>
         <h1>Comunidad · ${escapeHTML(community.name)}</h1>
         <p class="app-page-subtitle">${user.communityRole} · ${members.length} ${members.length === 1 ? 'integrante' : 'integrantes'}</p>
       </div>
-      <button class="btn btn-outline btn-sm" data-code="${escapeHTML(community.code)}" onclick="copyCommunityCode(this.dataset.code)">${Icons.copy} Código: ${escapeHTML(community.code)}</button>
+      ${DB.can('manage_roles', user) ? `<button class="btn btn-outline btn-sm" data-code="${escapeHTML(community.code)}" onclick="copyCommunityCode(this.dataset.code)">${Icons.copy} Código: ${escapeHTML(community.code)}</button>` : ''}
     </div>
     <div class="section-card">
       <div class="section-card-header"><h2>${Icons.users} Integrantes aprobados</h2></div>
@@ -146,9 +158,10 @@ function renderCommunityMembers(user, community) {
     </div>
     ${requestsHtml}
     ${rolesHtml}
+    ${agendaSharingHtml}
     <div class="section-card">
       <div class="section-card-body" style="color:var(--ink-2)">
-        <strong>Modo demo local:</strong> las solicitudes, los roles y los datos cifrados se guardan en este navegador. No se sincronizan entre dispositivos ni comparten fichas clínicas con otros usuarios.
+        ${DB._cloudMode ? '<strong>Sincronización en línea:</strong> las fichas y evoluciones se guardan en el servidor y se muestran solo a los roles clínicos de esta comunidad. Los borradores y facturación no se sincronizan.' : '<strong>Modo demo local:</strong> las solicitudes, los roles y los datos cifrados se guardan en este navegador. No se sincronizan entre dispositivos ni comparten fichas clínicas con otros usuarios.'}
       </div>
     </div>`;
   document.getElementById('app').innerHTML = Components.appLayout('comunidad', content);
@@ -163,8 +176,8 @@ function showCreateCommunityModal() {
     </div>
     <div class="form-group">
       <label class="form-label" for="communityCode">Código para invitar integrantes</label>
-      <input id="communityCode" class="form-input" maxlength="16" placeholder="Ej: INTEGRARTE">
-      <span class="form-hint">Usá entre 4 y 16 letras, números o guiones.</span>
+      <input id="communityCode" class="form-input" maxlength="32" value="${DB._cloudMode ? generateCommunityInviteCode() : ''}" ${DB._cloudMode ? 'readonly' : ''} placeholder="Ej: INTEGRARTE">
+      <span class="form-hint">${DB._cloudMode ? 'Usá entre 8 y 32 letras, números o guiones.' : 'Usá entre 4 y 16 letras, números o guiones.'}</span>
     </div>`,
     `<button class="btn btn-ghost" onclick="document.querySelector('.modal-overlay').remove()">Cancelar</button>
      <button class="btn btn-primary" onclick="createCommunity()">Crear comunidad</button>`
@@ -172,11 +185,28 @@ function showCreateCommunityModal() {
   document.body.insertAdjacentHTML('beforeend', html);
 }
 
-function createCommunity() {
+function generateCommunityInviteCode() {
+  const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  const bytes = window.crypto.getRandomValues(new Uint8Array(16));
+  return Array.from(bytes, byte => alphabet[byte % alphabet.length]).join('');
+}
+
+async function createCommunity() {
   const name = document.getElementById('communityName').value.trim();
   const code = document.getElementById('communityCode').value.trim().toUpperCase();
-  if (!name || !/^[A-Z0-9-]{4,16}$/.test(code)) {
-    showToast('Completá el nombre y un código válido (4 a 16 letras, números o guiones)', 'error');
+  const validCode = DB._cloudMode ? /^[A-Z0-9-]{8,32}$/.test(code) : /^[A-Z0-9-]{4,16}$/.test(code);
+  if (!name || !validCode) {
+    showToast(DB._cloudMode ? 'Completá el nombre y un código de 8 a 32 letras, números o guiones' : 'Completá el nombre y un código válido (4 a 16 letras, números o guiones)', 'error');
+    return;
+  }
+  if (DB._cloudMode) {
+    try {
+      await SupabasePilot.createCommunity(name, code);
+      await DB._activateCloudUser(SupabasePilot.user);
+      document.querySelector('.modal-overlay').remove();
+      showToast('Comunidad creada en la base compartida.', 'success');
+      renderCommunity();
+    } catch (error) { showToast(error.message || 'No se pudo crear la comunidad', 'error'); }
     return;
   }
   if (DB.getUser().communityStatus === 'approved') {
@@ -215,7 +245,12 @@ function createCommunity() {
   renderCommunity();
 }
 
-function requestCommunityMembership(user, code) {
+async function requestCommunityMembership(user, code) {
+  if (DB._cloudMode) {
+    await SupabasePilot.requestMembership(code);
+    await DB._activateCloudUser(SupabasePilot.user);
+    return true;
+  }
   const community = DB.getCommunity(code);
   if (!community) {
     showToast('No encontramos una comunidad con ese código', 'error');
@@ -238,18 +273,28 @@ function requestCommunityMembership(user, code) {
   return true;
 }
 
-function joinCommunity() {
+async function joinCommunity() {
   const code = document.getElementById('joinCommunityCode').value.trim().toUpperCase();
   if (!code) { showToast('Ingresá un código válido', 'error'); return; }
   const user = DB.getUser();
-  if (requestCommunityMembership(user, code)) {
-    showToast('Solicitud enviada. Vas a poder ingresar cuando te acepte el coordinador.', 'success');
-    renderCommunity();
-  }
+  try {
+    if (await requestCommunityMembership(user, code)) {
+      showToast('Solicitud enviada. Vas a poder ingresar cuando te acepte el coordinador.', 'success');
+      renderCommunity();
+    }
+  } catch (error) { showToast(error.message || 'No se pudo enviar la solicitud', 'error'); }
 }
 
-function cancelCommunityRequest() {
+async function cancelCommunityRequest() {
   const user = DB.getUser();
+  if (DB._cloudMode) {
+    try {
+      await SupabasePilot.cancelMembershipRequest(SupabasePilot.membership && SupabasePilot.membership.id);
+      await DB._activateCloudUser(SupabasePilot.user);
+      renderCommunity();
+    } catch (error) { showToast(error.message || 'No se pudo cancelar la solicitud', 'error'); }
+    return;
+  }
   const requested = DB.getCommunities().find(item => item.id === user.requestedCommunityId);
   if (requested) {
     requested.requests = (requested.requests || []).filter(request => request.userId !== user.id);
@@ -261,7 +306,7 @@ function cancelCommunityRequest() {
   renderCommunity();
 }
 
-function decideCommunityRequest(userId, approved) {
+async function decideCommunityRequest(userId, approved) {
   const currentUser = DB.getUser();
   const community = DB.getCommunity();
   if (!community || !DB.can('manage_members', currentUser)) {
@@ -272,6 +317,14 @@ function decideCommunityRequest(userId, approved) {
   const applicant = DB.getUsers().find(item => item.id === userId);
   if (!request || !applicant || community.members.some(member => member.userId === userId && member.status === 'approved')) {
     showToast('La solicitud ya no está disponible', 'error');
+    return;
+  }
+  if (DB._cloudMode) {
+    try {
+      await SupabasePilot.decideMembership(request.membershipId, approved);
+      showToast(approved ? `${applicant.name} ya es integrante` : `Solicitud de ${applicant.name} rechazada`, 'success');
+      renderCommunity();
+    } catch (error) { showToast(error.message || 'No se pudo actualizar la solicitud', 'error'); }
     return;
   }
   community.requests = community.requests.filter(item => item.userId !== userId);
@@ -296,7 +349,7 @@ function decideCommunityRequest(userId, approved) {
   renderCommunity();
 }
 
-function updateMemberRole(userId, role) {
+async function updateMemberRole(userId, role) {
   const community = DB.getCommunity();
   const user = DB.getUser();
   if (!community || !DB.can('manage_roles', user)) {
@@ -315,6 +368,14 @@ function updateMemberRole(userId, role) {
     renderCommunity();
     return;
   }
+  if (DB._cloudMode) {
+    try {
+      await SupabasePilot.updateRole(member.membershipId, role);
+      showToast(`Rol actualizado a ${role}`, 'success');
+      renderCommunity();
+    } catch (error) { showToast(error.message || 'No se pudo actualizar el rol', 'error'); renderCommunity(); }
+    return;
+  }
   member.role = role;
   account.communityRole = role;
   DB.saveCommunity(community);
@@ -323,7 +384,7 @@ function updateMemberRole(userId, role) {
   renderCommunity();
 }
 
-function removeCommunityMember(userId) {
+async function removeCommunityMember(userId) {
   const community = DB.getCommunity();
   const coordinator = DB.getUser();
   if (!community || !DB.can('manage_members', coordinator)) {
@@ -338,6 +399,15 @@ function removeCommunityMember(userId) {
   }
   if (!confirm(`¿Quitar a ${account.name} de la comunidad?`)) return;
 
+  if (DB._cloudMode) {
+    try {
+      await SupabasePilot.removeMember(membership.membershipId);
+      showToast(`${account.name} ya no pertenece a la comunidad`, 'success');
+      renderCommunity();
+    } catch (error) { showToast(error.message || 'No se pudo quitar a la persona', 'error'); }
+    return;
+  }
+
   community.members = community.members.filter(item => item.userId !== userId);
   account.communityId = null;
   account.communityRole = 'Individual';
@@ -346,6 +416,22 @@ function removeCommunityMember(userId) {
   DB.saveUser(account);
   showToast(`${account.name} ya no pertenece a la comunidad`, 'success');
   renderCommunity();
+}
+
+async function toggleCommunityAgendaSharing(enabled) {
+  if (enabled && !confirm('Al activar la agenda compartida, los turnos locales vinculados a pacientes de esta comunidad se combinarán con la agenda comunitaria y serán visibles para los roles con permiso. ¿Continuar?')) {
+    renderCommunity();
+    return;
+  }
+  try {
+    await SupabasePilot.setShareAgenda(enabled);
+    await DB._activateCloudUser(SupabasePilot.user);
+    showToast(enabled ? 'Agenda compartida activada.' : 'Agenda compartida desactivada.', 'success');
+    renderCommunity();
+  } catch (error) {
+    showToast(error.message || 'No se pudo actualizar la agenda', 'error');
+    renderCommunity();
+  }
 }
 
 function copyCommunityCode(code) {

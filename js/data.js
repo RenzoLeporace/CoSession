@@ -53,6 +53,9 @@ function escapeHTML(value) {
 const DB = {
   _activeUserId: null,
   _encryptionKey: null,
+  _cloudMode: false,
+  _cloudUser: null,
+  _cloudSyncSnapshot: null,
   _vault: { patients: [], sessions: [], appointments: [], invoices: [], profile: {} },
   _persisting: Promise.resolve(),
 
@@ -122,6 +125,14 @@ const DB = {
   },
 
   async initialize() {
+    this._cloudMode = Boolean(SupabasePilot && (SupabasePilot.config.url || SupabasePilot.config.publishableKey));
+    if (this._cloudMode) {
+      SupabasePilot.initialize();
+      if (SupabasePilot.enabled && await SupabasePilot.restoreSession()) {
+        await this._activateCloudUser(SupabasePilot.user);
+      }
+      return;
+    }
     const users = this._get('users') || [];
     const hasLegacyData = ['patients', 'sessions', 'appointments']
       .some(key => localStorage.getItem(`cosesion_${key}`));
@@ -200,18 +211,28 @@ const DB = {
   },
 
   getLockedUser() {
+    if (this._cloudMode) return SupabasePilot.user || null;
     const selected = this._get('currentUser');
     const id = typeof selected === 'string' ? selected : selected && selected.id;
     return (this._get('users') || []).find(user => user.id === id) || null;
   },
 
   getUser() {
+    if (this._cloudMode) {
+      if (!this._activeUserId || !this._cloudUser) return null;
+      return { ...this._cloudUser, ...(this._vault.profile || {}) };
+    }
     if (!this._activeUserId || !this._encryptionKey) return null;
     const user = (this._get('users') || []).find(account => account.id === this._activeUserId);
     return user ? { ...user, ...(this._vault.profile || {}) } : null;
   },
 
   async unlockUser(user, password) {
+    if (this._cloudMode) {
+      const authenticated = await SupabasePilot.signIn(user.email, password);
+      await this._activateCloudUser(authenticated, password);
+      return true;
+    }
     const salt = Uint8Array.from(atob(user.passwordSalt), char => char.charCodeAt(0));
     const credentials = await this._deriveKey(password, salt);
     if (credentials.hash !== user.passwordHash) return false;
@@ -250,15 +271,24 @@ const DB = {
   lock() {
     this._activeUserId = null;
     this._encryptionKey = null;
+    this._cloudUser = null;
+    this._cloudSyncSnapshot = null;
     this._vault = { patients: [], sessions: [], appointments: [], invoices: [], profile: {} };
   },
   async logout() {
     await this._persisting;
-    localStorage.removeItem('cosesion_currentUser');
-    this.lock();
+    try {
+      if (this._cloudMode) {
+        try { await SupabasePilot.signOut(); }
+        catch { /* Local sign-out still clears app state when the network is down. */ }
+      }
+    } finally {
+      localStorage.removeItem('cosesion_currentUser');
+      this.lock();
+    }
   },
 
-  getUsers() { return this._get('users') || []; },
+  getUsers() { return this._cloudMode ? SupabasePilot.profiles : (this._get('users') || []); },
   saveUser(user) {
     const users = this.getUsers();
     const idx = users.findIndex(u => u.id === user.id || u.email === user.email);
@@ -285,23 +315,38 @@ const DB = {
         institutionRole: profile.institutionRole.trim(),
         professionalRegistration: profile.professionalRegistration.trim()
       };
-      vault.patients.forEach(patient => {
-        if (patient.createdBy === currentUser.id) patient.createdByName = profile.name.trim();
-      });
-      vault.sessions.forEach(session => {
-        if (session.authorId === currentUser.id) {
-          session.authorName = `${profile.name.trim()} (${profile.profession.trim() || 'Profesional'})`;
-        }
-      });
+      if (!this._cloudMode) {
+        vault.patients.forEach(patient => {
+          if (patient.createdBy === currentUser.id) patient.createdByName = profile.name.trim();
+        });
+        vault.sessions.forEach(session => {
+          if (session.authorId === currentUser.id) {
+            session.authorName = `${profile.name.trim()} (${profile.profession.trim() || 'Profesional'})`;
+          }
+        });
+      }
     });
 
     const account = { ...currentUser, name: profile.name.trim(), email, profession: profile.profession.trim() };
     ['phone', 'institution', 'institutionRole', 'professionalRegistration'].forEach(field => delete account[field]);
-    this.saveUser(account);
+    if (this._cloudMode) {
+      const updated = await SupabasePilot.updateProfile(account);
+      this._cloudUser = { ...this._cloudUser, name: updated.name, email: updated.email, profession: updated.profession };
+    } else {
+      this.saveUser(account);
+    }
   },
 
   can(permission, user = this.getUser()) {
     if (!user) return false;
+    if (this._cloudMode) {
+      if (user.communityStatus !== 'approved') return false;
+      const role = COMMUNITY_ROLES[user.communityRole] || {};
+      if (['view_clinical', 'edit_clinical', 'manage_patients'].includes(permission) &&
+          !['Coordinador', 'Profesional', 'Analista'].includes(user.communityRole)) return false;
+      if (permission === 'manage_agenda' && !['Coordinador', 'Profesional'].includes(user.communityRole)) return false;
+      return Boolean(role[permission]);
+    }
     if (user.communityStatus !== 'approved') {
       return ['manage_patients', 'view_patients', 'view_clinical', 'edit_clinical', 'manage_agenda', 'manage_billing'].includes(permission);
     }
@@ -321,15 +366,36 @@ const DB = {
     return true;
   },
 
-  getCommunities() { return this._get('communities') || []; },
+  getCommunities() {
+    if (!this._cloudMode || !SupabasePilot.community) return this._cloudMode ? [] : (this._get('communities') || []);
+    const remote = SupabasePilot.community;
+    return [{
+      id: remote.id,
+      name: remote.name,
+      code: remote.invite_code,
+      createdBy: remote.created_by,
+      shareAgenda: remote.share_agenda,
+      members: SupabasePilot.profiles.filter(profile => profile.communityStatus === 'approved').map(profile => ({
+        userId: profile.id, role: profile.communityRole, status: profile.communityStatus,
+        membershipId: profile.membershipId, joinedAt: profile.joinedAt
+      })),
+      requests: SupabasePilot.requests.map(profile => ({
+        userId: profile.userId, membershipId: profile.membershipId, requestedAt: profile.joinedAt
+      }))
+    }];
+  },
   getCommunity(code) {
     const user = this.getUser();
     const communities = this.getCommunities();
+    if (this._cloudMode) return communities.find(community =>
+      code ? community.code.toUpperCase() === code.toUpperCase() : community.id === (user && user.communityId)
+    ) || null;
     return code
       ? communities.find(community => community.code.toUpperCase() === code.toUpperCase()) || null
       : communities.find(community => community.id === (user && user.communityId)) || null;
   },
   saveCommunity(community) {
+    if (this._cloudMode) return;
     const communities = this.getCommunities();
     const index = communities.findIndex(item => item.id === community.id);
     if (index >= 0) communities[index] = community;
@@ -338,6 +404,7 @@ const DB = {
   },
 
   async _saveVault() {
+    if (this._cloudMode && !this._encryptionKey) return;
     if (!this._encryptionKey || !this._activeUserId) throw new Error('Iniciá sesión para guardar datos cifrados.');
     this._set(`vault_${this._activeUserId}`, await this._encrypt(this._vault, this._encryptionKey));
   },
@@ -348,11 +415,17 @@ const DB = {
     this._persisting = new Promise(resolve => { release = resolve; });
     await previous;
     try {
-      if (!this._encryptionKey || !this._activeUserId) throw new Error('Iniciá sesión para guardar datos cifrados.');
+      if ((!this._encryptionKey && !this._cloudMode) || !this._activeUserId) throw new Error('Iniciá sesión para guardar datos cifrados.');
       const next = JSON.parse(JSON.stringify(this._vault));
       update(next);
-      const encrypted = await this._encrypt(next, this._encryptionKey);
-      this._set(`vault_${this._activeUserId}`, encrypted);
+      if (this._cloudMode) {
+        await SupabasePilot.syncVault(this._cloudSyncSnapshot || this._vault, next);
+        this._cloudSyncSnapshot = JSON.parse(JSON.stringify(next));
+        if (this._encryptionKey) this._set(`vault_${this._activeUserId}`, await this._encrypt(next, this._encryptionKey));
+      } else {
+        const encrypted = await this._encrypt(next, this._encryptionKey);
+        this._set(`vault_${this._activeUserId}`, encrypted);
+      }
       this._vault = next;
     } finally {
       release();
@@ -440,6 +513,116 @@ const DB = {
   },
 
   id() { return Date.now().toString(36) + Math.random().toString(36).slice(2, 7); }
+};
+
+DB._activateCloudUser = async function(profile, password = '') {
+  if (!profile) throw new Error('No se pudo cargar el perfil de la cuenta.');
+  const sameUser = this._activeUserId === profile.id;
+  const existingKey = sameUser ? this._encryptionKey : null;
+  const existingVault = sameUser ? this._vault : null;
+  this._activeUserId = profile.id;
+  this._cloudUser = {
+    ...profile,
+    communityId: SupabasePilot.community && SupabasePilot.community.id,
+    communityRole: SupabasePilot.community ? SupabasePilot.community.role : 'Individual',
+    communityStatus: SupabasePilot.community ? SupabasePilot.community.status : null,
+    requestedCommunityId: SupabasePilot.community && SupabasePilot.community.status === 'pending' ? SupabasePilot.community.id : null
+  };
+  this._encryptionKey = existingKey;
+  this._vault = existingVault || { patients: [], sessions: [], appointments: [], invoices: [], profile: {} };
+  if (password) {
+    const saltKey = `cosesion_cloud_salt_${profile.id}`;
+    let salt = this._get(saltKey);
+    if (!salt) {
+      salt = this._toBase64(window.crypto.getRandomValues(new Uint8Array(16)));
+      this._set(saltKey, salt);
+    }
+    this._encryptionKey = (await this._deriveKey(password, Uint8Array.from(atob(salt), character => character.charCodeAt(0)))).key;
+    const cached = this._get(`vault_${profile.id}`);
+    if (cached) {
+      try { this._vault = await this._decrypt(cached, this._encryptionKey); }
+      catch { this._vault = { patients: [], sessions: [], appointments: [], invoices: [], profile: {} }; }
+    }
+  }
+  if (!this._vault.profile) this._vault.profile = {};
+  if (!Array.isArray(this._vault.invoices)) this._vault.invoices = [];
+  if (SupabasePilot.community && SupabasePilot.community.status === 'approved') {
+    const remote = await SupabasePilot.loadRecords();
+    this._vault.patients = remote.patients;
+    this._vault.sessions = remote.sessions;
+    if (SupabasePilot.config.allowAgendaSharing && SupabasePilot.community.share_agenda) {
+      const localAppointmentsById = new Map(this._vault.appointments.map(appointment => [appointment.id, appointment]));
+      const remoteAppointments = remote.appointments.map(appointment => {
+        const local = localAppointmentsById.get(appointment.id);
+        return local && local._localFinancialData
+          ? { ...appointment, paymentType: local.paymentType, amount: local.amount, paid: local.paid, createdBy: local.createdBy, _localFinancialData: true }
+          : appointment;
+      });
+      const patientIds = new Set(remote.patients.map(patient => patient.id));
+      const localAppointments = this._vault.appointments.filter(appointment =>
+        !Number.isInteger(appointment._syncVersion) && patientIds.has(appointment.patientId)
+      );
+      const remoteBase = { ...this._vault, patients: remote.patients, sessions: remote.sessions, appointments: remoteAppointments };
+      const mergedAppointments = new Map(remoteAppointments.map(appointment => [appointment.id, appointment]));
+      localAppointments.forEach(appointment => { if (!mergedAppointments.has(appointment.id)) mergedAppointments.set(appointment.id, appointment); });
+      this._vault.appointments = [...mergedAppointments.values()];
+      await SupabasePilot.syncVault(remoteBase, this._vault);
+    } else {
+      this._vault.appointments = this._vault.appointments.filter(appointment => !Number.isInteger(appointment._syncVersion));
+    }
+  } else {
+    this._vault.patients = [];
+    this._vault.sessions = [];
+    this._vault.appointments = [];
+  }
+  this._cloudSyncSnapshot = JSON.parse(JSON.stringify(this._vault));
+  if (this._encryptionKey) await this._saveVault();
+};
+
+DB.cloudSignup = async function({ name, email, password, profession, communityCode }) {
+  const profile = await SupabasePilot.signUp({ name, email, password, profession });
+  if (profile && profile.confirmationRequired) return profile;
+  await this._activateCloudUser(profile, password);
+  if (communityCode) {
+    await SupabasePilot.requestMembership(communityCode);
+    await this._activateCloudUser(SupabasePilot.user, password);
+  }
+  return this.getUser();
+};
+
+DB.cloudLogin = async function(email, password) {
+  const profile = await SupabasePilot.signIn(email, password);
+  await this._activateCloudUser(profile, password);
+  return this.getUser();
+};
+
+DB.refreshCloudRecords = async function() {
+  if (!this._cloudMode || !this.getUser()) return;
+  await SupabasePilot.loadWorkspace();
+  if (!SupabasePilot.community || SupabasePilot.community.status !== 'approved') {
+    this._vault.patients = [];
+    this._vault.sessions = [];
+    this._vault.appointments = [];
+    this._cloudSyncSnapshot = JSON.parse(JSON.stringify(this._vault));
+    if (this._encryptionKey) await this._saveVault();
+    return;
+  }
+  const remote = await SupabasePilot.loadRecords();
+  this._vault.patients = remote.patients;
+  this._vault.sessions = remote.sessions;
+  if (SupabasePilot.config.allowAgendaSharing && SupabasePilot.community.share_agenda) {
+    const localAppointmentsById = new Map(this._vault.appointments.map(appointment => [appointment.id, appointment]));
+    this._vault.appointments = remote.appointments.map(appointment => {
+      const local = localAppointmentsById.get(appointment.id);
+      return local && local._localFinancialData
+        ? { ...appointment, paymentType: local.paymentType, amount: local.amount, paid: local.paid, createdBy: local.createdBy, _localFinancialData: true }
+        : appointment;
+    });
+  } else {
+    this._vault.appointments = this._vault.appointments.filter(appointment => !Number.isInteger(appointment._syncVersion));
+  }
+  this._cloudSyncSnapshot = JSON.parse(JSON.stringify(this._vault));
+  if (this._encryptionKey) await this._saveVault();
 };
 
 const Icons = {

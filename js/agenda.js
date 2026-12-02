@@ -14,7 +14,7 @@ const AppAgenda = {
       <div class="app-page-header">
         <div>
           <h1>Agenda</h1>
-          <p class="app-page-subtitle">Agendá en cualquier horario exacto (ej. 16:20). Tus turnos y cobros son privados.</p>
+          <p class="app-page-subtitle">${DB._cloudMode && DB.getCommunity()?.shareAgenda ? 'Turnos de la comunidad compartidos; los datos de cobro siguen privados.' : 'Agendá en cualquier horario exacto (ej. 16:20). Tus turnos y cobros son privados.'}</p>
         </div>
         <button class="btn btn-primary btn-sm" onclick="AppAgenda.showAddAppointment()">${Icons.plus} Nuevo turno</button>
       </div>`;
@@ -181,13 +181,14 @@ const AppAgenda = {
       amount,
       paid: document.getElementById('apptPaid').checked,
       createdBy: user.id,
+      _localFinancialData: DB._cloudMode,
       createdAt: new Date().toISOString()
     };
 
     try {
       await DB.saveAppointment(appointment);
     } catch (error) {
-      showToast(error.message || 'No se pudo guardar el turno cifrado', 'error');
+      showToast(error.message || 'No se pudo guardar el turno', 'error');
       return;
     }
     document.querySelector('.modal-overlay').remove();
@@ -203,7 +204,8 @@ const AppAgenda = {
 
     const patient = DB.getPatients().find(p => p.id === appt.patientId);
     const name = patient ? patient.name : 'Paciente';
-    const typeLabel = appt.paymentType === 'obra_social' ? 'Obra Social' : 'Particular';
+    const canSeeFinancialData = !DB._cloudMode || appt._localFinancialData;
+    const typeLabel = canSeeFinancialData ? (appt.paymentType === 'obra_social' ? 'Obra Social' : 'Particular') : 'Privada';
 
     const reminderMsg = encodeURIComponent(
       `Hola ${name}, te recordamos tu sesión el ${DateUtil.format(appt.date)} a las ${appt.time} hs. ¡Te esperamos!`
@@ -223,7 +225,7 @@ const AppAgenda = {
         <div class="patient-info-item"><label>Fecha y hora</label><span>${DateUtil.formatShort(appt.date)} · ${appt.time}</span></div>
         <div class="patient-info-item"><label>Servicio</label><span>${escapeHTML(appt.service || 'Sesión')}</span></div>
         <div class="patient-info-item"><label>Cobertura</label><span>${typeLabel}</span></div>
-        <div class="patient-info-item"><label>Estado de cobro (privado)</label><span>${appt.paid ? 'Pagado ✓' : 'Pendiente'}${appt.amount !== '' && appt.amount != null ? ' · $' + escapeHTML(appt.amount) : ''}</span></div>
+        <div class="patient-info-item"><label>Estado de cobro (privado)</label><span>${canSeeFinancialData ? `${appt.paid ? 'Pagado ✓' : 'Pendiente'}${appt.amount !== '' && appt.amount != null ? ' · $' + escapeHTML(appt.amount) : ''}` : 'Solo disponible en el dispositivo donde se registró'}</span></div>
       </div>
 
       <div style="background:var(--green-50);padding:1rem;border-radius:var(--r-md);border:1px solid var(--border-card)">
@@ -236,7 +238,7 @@ const AppAgenda = {
       `,
       `
       <button class="btn btn-danger btn-sm" onclick="AppAgenda.deleteAppointment('${id}')">Eliminar</button>
-      <button class="btn btn-outline btn-sm" onclick="AppAgenda.togglePaid('${id}')">${appt.paid ? 'Marcar pendiente' : 'Marcar pagado'}</button>
+      ${canSeeFinancialData ? `<button class="btn btn-outline btn-sm" onclick="AppAgenda.togglePaid('${id}')">${appt.paid ? 'Marcar pendiente' : 'Marcar pagado'}</button>` : ''}
       ${patient ? `<button class="btn btn-primary btn-sm" onclick="document.querySelector('.modal-overlay').remove(); Router.navigate('/paciente/${patient.id}')">Ver ficha</button>` : ''}
       `
     );
@@ -247,11 +249,15 @@ const AppAgenda = {
     if (!DB.requirePermission('manage_agenda')) return;
     const appt = DB.getAppointments().find(a => a.id === id);
     if (!appt) return;
+    if (DB._cloudMode && !appt._localFinancialData) {
+      showToast('El estado de cobro solo está disponible en el dispositivo donde se registró.', 'info');
+      return;
+    }
     appt.paid = !appt.paid;
     try {
       await DB.saveAppointment(appt);
     } catch (error) {
-      showToast(error.message || 'No se pudo actualizar el turno cifrado', 'error');
+      showToast(error.message || 'No se pudo actualizar el turno', 'error');
       return;
     }
     document.querySelector('.modal-overlay').remove();
@@ -265,7 +271,7 @@ const AppAgenda = {
     try {
       await DB.deleteAppointment(id);
     } catch (error) {
-      showToast(error.message || 'No se pudo eliminar el turno cifrado', 'error');
+      showToast(error.message || 'No se pudo eliminar el turno', 'error');
       return;
     }
     document.querySelector('.modal-overlay').remove();

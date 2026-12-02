@@ -4,10 +4,18 @@
 Router.register('/', () => renderLanding());
 Router.register('/entrar', () => renderLogin());
 Router.register('/crear-cuenta', () => renderSignup());
-Router.register('/app', () => renderDashboard());
-Router.register('/agenda', () => AppAgenda.render());
-Router.register('/pacientes', () => renderPatients());
-Router.register('/paciente/:id', (parts, params) => renderPatientDetail(params.id));
+async function renderWithCloudRefresh(render) {
+  if (DB._cloudMode) {
+    try { await DB.refreshCloudRecords(); }
+    catch (error) { showToast(error.message || 'No se pudieron actualizar los informes', 'error'); }
+  }
+  render();
+}
+
+Router.register('/app', () => renderWithCloudRefresh(renderDashboard));
+Router.register('/agenda', () => renderWithCloudRefresh(() => AppAgenda.render()));
+Router.register('/pacientes', () => renderWithCloudRefresh(renderPatients));
+Router.register('/paciente/:id', (parts, params) => renderWithCloudRefresh(() => renderPatientDetail(params.id)));
 Router.register('/comunidad', () => renderCommunity());
 Router.register('/perfil', () => renderProfile());
 Router.register('/facturacion', () => AppBilling.render());

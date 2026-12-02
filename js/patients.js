@@ -29,7 +29,7 @@ function renderPatients() {
     listHtml = `
       <div class="section-card">
         <div class="section-card-body">
-          ${Components.emptyState(Icons.users, 'Todavía no hay pacientes', canManagePatients ? 'Cargá tu primer paciente con su DNI, cobertura y estado del CUD.' : 'Todavía no hay pacientes en tu espacio cifrado.', canManagePatients ? 'Agregar paciente' : '', canManagePatients ? 'showAddPatientModal()' : '')}
+          ${Components.emptyState(Icons.users, 'Todavía no hay pacientes', canManagePatients ? 'Cargá tu primer paciente con su DNI, cobertura y estado del CUD.' : (DB._cloudMode ? 'Todavía no hay pacientes disponibles para tu rol en esta comunidad.' : 'Todavía no hay pacientes en tu espacio cifrado.'), canManagePatients ? 'Agregar paciente' : '', canManagePatients ? 'showAddPatientModal()' : '')}
         </div>
       </div>`;
   } else {
@@ -174,14 +174,14 @@ async function saveNewPatient() {
     notes: canEditClinical ? document.getElementById('patientNotes').value.trim() : '',
     createdBy: user.id,
     createdByName: user.name,
-    communityCode: user.communityStatus === 'approved' ? (DB.getCommunity() || {}).code : '',
+    communityCode: !DB._cloudMode && user.communityStatus === 'approved' ? (DB.getCommunity() || {}).code : '',
     createdAt: new Date().toISOString()
   };
 
   try {
     await DB.savePatient(patient);
   } catch (error) {
-    showToast(error.message || 'No se pudo guardar la ficha cifrada', 'error');
+    showToast(error.message || 'No se pudo guardar la ficha', 'error');
     return;
   }
   document.querySelector('.modal-overlay').remove();
@@ -202,7 +202,7 @@ function renderPatientDetail(id) {
     return;
   }
 
-  const isCommunity = user.communityStatus === 'approved' && patient.communityCode === (DB.getCommunity() || {}).code;
+  const isCommunity = user.communityStatus === 'approved' && (DB._cloudMode || patient.communityCode === (DB.getCommunity() || {}).code);
   const isOwner = patient.createdBy === user.id;
   const canEditClinical = DB.can('edit_clinical', user);
 
@@ -247,7 +247,7 @@ function renderPatientDetail(id) {
         <div class="patient-detail-meta">
           <span class="badge ${typeBadge}">${typeLabel}</span>
           ${patient.cud ? `<span class="badge ${cudBadgeClass}">${cudText}</span>` : ''}
-          ${isCommunity ? `<span class="badge badge-dark">Espacio local · comunidad ${escapeHTML(patient.communityCode)}</span>` : ''}
+          ${isCommunity ? `<span class="badge badge-dark">${DB._cloudMode ? 'Comunidad compartida' : 'Comunidad local'} · ${escapeHTML(patient.communityCode)}</span>` : ''}
         </div>
       </div>
     </div>`;
@@ -349,7 +349,7 @@ function showAddSessionModal(patientId) {
     <div class="form-group">
       <label class="form-label">¿Qué se hizo en esta sesión?</label>
       <textarea id="sessionNotes" class="form-input" rows="5" placeholder="Actividades trabajadas, respuesta del paciente, indicaciones para la próxima..."></textarea>
-      <span class="form-hint">Esta evolución se cifra y queda en tu espacio local; no se sincroniza con otras cuentas en esta demo.</span>
+      <span class="form-hint">${DB._cloudMode ? 'Esta evolución se comparte con los integrantes autorizados de tu comunidad.' : 'Esta evolución se cifra y queda en tu espacio local; no se sincroniza con otras cuentas en esta demo.'}</span>
     </div>
     `,
     `
@@ -384,14 +384,14 @@ async function saveSession(patientId) {
     notes,
     authorId: user.id,
     authorName: `${user.name} (${user.profession || 'Profesional'})`,
-    communityCode: user.communityStatus === 'approved' ? (DB.getCommunity() || {}).code : '',
+    communityCode: !DB._cloudMode && user.communityStatus === 'approved' ? (DB.getCommunity() || {}).code : '',
     createdAt: new Date().toISOString()
   };
 
   try {
     await DB.saveSession(session);
   } catch (error) {
-    showToast(error.message || 'No se pudo guardar la evolución cifrada', 'error');
+    showToast(error.message || 'No se pudo guardar la evolución', 'error');
     return;
   }
   refreshLocalNotifications();
@@ -482,7 +482,7 @@ async function updatePatient(id) {
   try {
     await DB.savePatient(patient);
   } catch (error) {
-    showToast(error.message || 'No se pudo guardar la ficha cifrada', 'error');
+    showToast(error.message || 'No se pudo guardar la ficha', 'error');
     return;
   }
   document.querySelector('.modal-overlay').remove();
@@ -496,7 +496,7 @@ async function confirmDeletePatient(id) {
     try {
       await DB.deletePatient(id);
     } catch (error) {
-      showToast(error.message || 'No se pudo eliminar la ficha cifrada', 'error');
+      showToast(error.message || 'No se pudo eliminar la ficha', 'error');
       return;
     }
     showToast('Paciente eliminado', 'success');
