@@ -16,7 +16,7 @@ const Components = {
       <div class="modal-overlay" onclick="if(event.target===this)this.remove()">
         <div class="modal">
           <div class="modal-header">
-            <h3>${title}</h3>
+            <h3>${escapeHTML(title)}</h3>
             <button onclick="this.closest('.modal-overlay').remove()" class="btn-ghost btn-sm">${Icons.x}</button>
           </div>
           <div class="modal-body">${bodyHtml}</div>
@@ -37,18 +37,19 @@ const Components = {
   },
 
   patientRow(patient, showClinicalDetails = true) {
-    const color = getAvatarColor(patient.name);
-    const initials = getInitials(patient.name);
-    const typeLabel = patient.paymentType === 'obra_social' ? (patient.obraSocial ? `O.S. ${patient.obraSocial}` : 'Obra Social') : 'Particular';
+    const name = patient.name || 'Sin nombre';
+    const color = getAvatarColor(name);
+    const initials = getInitials(name);
+    const typeLabel = patient.paymentType === 'obra_social' ? (patient.obraSocial ? `O.S. ${escapeHTML(patient.obraSocial)}` : 'Obra Social') : 'Particular';
     const typeBadge = patient.paymentType === 'obra_social' ? 'badge-blue' : 'badge-amber';
     const cudBadge = showClinicalDetails && patient.cud ? `<span class="badge badge-green">CUD</span>` : '';
 
     return `
-      <div class="patient-row" ${showClinicalDetails ? `onclick="Router.navigate('/paciente/${patient.id}')"` : ''}>
-        <div class="patient-avatar patient-avatar--${color}">${initials}</div>
+      <div class="patient-row" ${showClinicalDetails ? `onclick="Router.navigate('/paciente/${escapeHTML(patient.id)}')"` : ''}>
+        <div class="patient-avatar patient-avatar--${color}">${escapeHTML(initials)}</div>
         <div class="patient-info">
-          <div class="patient-name">${patient.name}</div>
-          <div class="patient-detail">${showClinicalDetails ? `DNI: ${patient.dni || 'Sin registrar'} ${patient.phone ? '· ' + patient.phone : ''}` : 'Datos básicos'}</div>
+          <div class="patient-name">${escapeHTML(name)}</div>
+          <div class="patient-detail">${showClinicalDetails ? `DNI: ${escapeHTML(patient.dni || 'Sin registrar')} ${patient.phone ? '· ' + escapeHTML(patient.phone) : ''}` : 'Datos básicos'}</div>
         </div>
         <div class="patient-badges">
           ${showClinicalDetails ? `<span class="badge ${typeBadge}">${typeLabel}</span>` : ''}
@@ -59,16 +60,16 @@ const Components = {
 
   appointmentEvent(appt) {
     const patient = DB.getPatients().find(p => p.id === appt.patientId);
-    const name = patient ? patient.name : 'Paciente';
+    const name = escapeHTML(patient ? patient.name : 'Paciente');
     const typeClass = appt.paymentType === 'obra_social' ? 'agenda-event--os' : 'agenda-event--particular';
     const typeLabel = appt.paymentType === 'obra_social' ? 'Obra Social' : 'Particular';
     const paidBadge = appt.paid ? `<span class="badge badge-green">Pagado</span>` : `<span class="badge badge-amber">Pendiente</span>`;
 
     return `
-      <div class="agenda-event ${typeClass}" onclick="event.stopPropagation(); AppAgenda.viewAppointment('${appt.id}')">
+      <div class="agenda-event ${typeClass}" onclick="event.stopPropagation(); AppAgenda.viewAppointment('${escapeHTML(appt.id)}')">
         <div>
           <div class="agenda-event-name">${name}</div>
-          <div class="agenda-event-detail">${appt.service || 'Sesión'} · ${typeLabel}</div>
+          <div class="agenda-event-detail">${escapeHTML(appt.service || 'Sesión')} · ${typeLabel}</div>
         </div>
         ${paidBadge}
       </div>`;
@@ -77,7 +78,7 @@ const Components = {
   sessionNote(session, showAuthor = false) {
     const dateStr = DateUtil.formatShort(session.date);
     const authorInfo = showAuthor
-      ? `<span class="session-note-author">${Icons.user} ${session.authorName || 'Profesional'}</span>`
+      ? `<span class="session-note-author">${Icons.user} ${escapeHTML(session.authorName || 'Profesional')}</span>`
       : '';
 
     return `
@@ -86,7 +87,7 @@ const Components = {
           <span class="session-note-date">${dateStr} · ${session.time || ''}</span>
           ${authorInfo}
         </div>
-        <div class="session-note-body">${session.notes || 'Sin notas'}</div>
+        <div class="session-note-body">${escapeHTML(session.notes || 'Sin notas')}</div>
       </div>`;
   },
 
@@ -139,7 +140,7 @@ const Components = {
                 <div class="app-user-avatar">${getInitials(user.name)}</div>
                 <div class="app-user-meta">
                   <span class="app-user-name">${escapeHTML(user.name)}</span>
-                  <span class="app-user-role">${user.profession || 'Profesional'} · ${user.communityRole || 'Individual'}</span>
+                  <span class="app-user-role">${escapeHTML(user.profession || 'Profesional')} · ${escapeHTML(user.communityRole || 'Individual')}</span>
                 </div>
                 ${Icons.user}
               </button>

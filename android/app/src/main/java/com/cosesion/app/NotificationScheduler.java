@@ -32,7 +32,16 @@ final class NotificationScheduler {
             String kind = item.optString("kind", "");
             long triggerAt = item.optLong("triggerAt", -1);
             if (id.isEmpty()
-                    || (!"session".equals(kind)
+                    || (!"session_24h".equals(kind)
+                    && !"session_1h".equals(kind)
+                    && !"session_30m".equals(kind)
+                    && !"session_10m".equals(kind)
+                    && !"session_note_1h".equals(kind)
+                    && !"session_note_24h".equals(kind)
+                    && !"session_note_48h".equals(kind)
+                    && !"payment_24h".equals(kind)
+                    && !"payment_72h".equals(kind)
+                    && !"payment_7d".equals(kind)
                     && !"arca_30m".equals(kind)
                     && !"arca_24h".equals(kind)
                     && !"arca_48h".equals(kind))

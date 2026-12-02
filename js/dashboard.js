@@ -18,8 +18,8 @@ function renderDashboard() {
   const headerHtml = `
     <div class="app-page-header">
       <div>
-        <h1>Hola, ${user.name.split(' ')[0]}</h1>
-        <p class="app-page-subtitle">${DateUtil.format(DateUtil.today())} · ${user.profession || 'Profesional'} · ${user.communityRole || 'Individual'}${user.communityStatus === 'approved' && DB.getCommunity() ? ' · ' + DB.getCommunity().name : ''}</p>
+        <h1>Hola, ${escapeHTML((user.name || 'Profesional').trim().split(/\s+/)[0])}</h1>
+        <p class="app-page-subtitle">${DateUtil.format(DateUtil.today())} · ${escapeHTML(user.profession || 'Profesional')} · ${escapeHTML(user.communityRole || 'Individual')}${user.communityStatus === 'approved' && DB.getCommunity() ? ' · ' + escapeHTML(DB.getCommunity().name) : ''}</p>
       </div>
       <div style="display:flex;gap:0.5rem;flex-wrap:wrap">
         ${canManagePatients ? `<button class="btn btn-outline btn-sm" onclick="showAddPatientModal()">${Icons.plus} Paciente</button>` : ''}
@@ -47,11 +47,11 @@ function renderDashboard() {
         const typeClass = a.paymentType === 'obra_social' ? 'badge-blue' : 'badge-amber';
         const typeLabel = a.paymentType === 'obra_social' ? 'Obra Social' : 'Particular';
         return `
-          <div class="patient-row" onclick="Router.navigate('/paciente/${a.patientId}')">
-            <div style="font-family:monospace;font-weight:800;font-size:1rem;color:var(--green-800);min-width:3.5rem">${a.time}</div>
+          <div class="patient-row" onclick="AppAgenda.viewAppointment('${escapeHTML(a.id)}')">
+            <div style="font-family:monospace;font-weight:800;font-size:1rem;color:var(--green-800);min-width:3.5rem">${escapeHTML(a.time)}</div>
             <div class="patient-info">
-              <div class="patient-name">${name}</div>
-              <div class="patient-detail">${a.service || 'Sesión'}</div>
+              <div class="patient-name">${escapeHTML(name)}</div>
+              <div class="patient-detail">${escapeHTML(a.service || 'Sesión')}</div>
             </div>
             <div class="patient-badges">
               <span class="badge ${typeClass}">${typeLabel}</span>

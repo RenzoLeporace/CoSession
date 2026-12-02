@@ -211,7 +211,7 @@ function renderPatientDetail(id) {
   const color = getAvatarColor(patient.name);
 
   const typeLabel = patient.paymentType === 'obra_social'
-    ? (patient.obraSocial ? `Obra Social · ${patient.obraSocial}` : 'Obra Social')
+    ? (patient.obraSocial ? `Obra Social · ${escapeHTML(patient.obraSocial)}` : 'Obra Social')
     : 'Particular';
   const typeBadge = patient.paymentType === 'obra_social' ? 'badge-blue' : 'badge-amber';
 
@@ -241,13 +241,13 @@ function renderPatientDetail(id) {
     </div>
 
     <div class="patient-detail-header">
-      <div class="patient-detail-avatar patient-avatar--${color}">${getInitials(patient.name)}</div>
+      <div class="patient-detail-avatar patient-avatar--${color}">${escapeHTML(getInitials(patient.name))}</div>
       <div class="patient-detail-info">
-        <h2>${patient.name}</h2>
+        <h2>${escapeHTML(patient.name)}</h2>
         <div class="patient-detail-meta">
           <span class="badge ${typeBadge}">${typeLabel}</span>
           ${patient.cud ? `<span class="badge ${cudBadgeClass}">${cudText}</span>` : ''}
-          ${isCommunity ? `<span class="badge badge-dark">Espacio local · comunidad ${patient.communityCode}</span>` : ''}
+          ${isCommunity ? `<span class="badge badge-dark">Espacio local · comunidad ${escapeHTML(patient.communityCode)}</span>` : ''}
         </div>
       </div>
     </div>`;
@@ -261,15 +261,15 @@ function renderPatientDetail(id) {
         <div class="patient-info-grid">
           <div class="patient-info-item">
             <label>DNI</label>
-            <span>${patient.dni || 'Sin registrar'}</span>
+            <span>${escapeHTML(patient.dni || 'Sin registrar')}</span>
           </div>
           <div class="patient-info-item">
             <label>Teléfono</label>
-            <span>${patient.phone || 'Sin registrar'}</span>
+            <span>${escapeHTML(patient.phone || 'Sin registrar')}</span>
           </div>
           <div class="patient-info-item">
             <label>Email</label>
-            <span>${patient.email || 'Sin registrar'}</span>
+            <span>${escapeHTML(patient.email || 'Sin registrar')}</span>
           </div>
           <div class="patient-info-item">
             <label>Cobertura</label>
@@ -281,12 +281,12 @@ function renderPatientDetail(id) {
           </div>
           <div class="patient-info-item">
             <label>Profesional de alta</label>
-            <span>${patient.createdByName || 'Profesional'}</span>
+            <span>${escapeHTML(patient.createdByName || 'Profesional')}</span>
           </div>
         </div>
         ${patient.notes ? `<div style="margin-top:1rem;padding-top:1rem;border-top:1px solid var(--border-soft)">
           <label style="font-size:0.72rem;font-weight:700;color:var(--ink-muted);text-transform:uppercase;display:block;margin-bottom:0.35rem">Observaciones iniciales</label>
-          <p style="font-size:0.92rem;color:var(--ink-2)">${patient.notes}</p>
+          <p style="font-size:0.92rem;color:var(--ink-2)">${escapeHTML(patient.notes)}</p>
         </div>` : ''}
       </div>
     </div>`;
@@ -308,12 +308,12 @@ function renderPatientDetail(id) {
   let privateApptsHtml = '';
   if (DB.can('manage_agenda', user) && myAppointments.length > 0) {
     const apptRows = myAppointments.slice(0, 6).map(a => `
-      <div class="patient-row" onclick="AppAgenda.viewAppointment('${a.id}')">
+      <div class="patient-row" onclick="AppAgenda.viewAppointment('${escapeHTML(a.id)}')">
         <div style="font-family:monospace;font-weight:700;color:var(--green-800);min-width:5.5rem">${DateUtil.formatShort(a.date)}</div>
-        <div style="font-family:monospace;font-weight:700;min-width:3.25rem">${a.time}</div>
+        <div style="font-family:monospace;font-weight:700;min-width:3.25rem">${escapeHTML(a.time)}</div>
         <div class="patient-info">
-          <div class="patient-name">${a.service || 'Sesión'}</div>
-          <div class="patient-detail">${a.amount ? 'Monto privado: $' + a.amount : 'Sin monto registrado'}</div>
+          <div class="patient-name">${escapeHTML(a.service || 'Sesión')}</div>
+          <div class="patient-detail">${a.amount !== '' && a.amount != null ? 'Monto privado: $' + escapeHTML(a.amount) : 'Sin monto registrado'}</div>
         </div>
         <span class="badge ${a.paid ? 'badge-green' : 'badge-amber'}">${a.paid ? 'Pagado' : 'Pendiente'}</span>
       </div>`).join('');
@@ -339,11 +339,11 @@ function showAddSessionModal(patientId) {
     <div style="display:grid;grid-template-columns:1fr 1fr;gap:0.75rem">
       <div class="form-group">
         <label class="form-label">Fecha</label>
-        <input type="date" id="sessionDate" class="form-input" value="${DateUtil.today()}">
+        <input type="date" id="sessionDate" class="form-input" value="${DateUtil.today()}" required>
       </div>
       <div class="form-group">
         <label class="form-label">Hora</label>
-        <input type="time" id="sessionTime" class="form-input" value="${new Date().toTimeString().slice(0,5)}">
+        <input type="time" id="sessionTime" class="form-input" value="${new Date().toTimeString().slice(0,5)}" required>
       </div>
     </div>
     <div class="form-group">
@@ -369,12 +369,18 @@ async function saveSession(patientId) {
   }
   const notes = document.getElementById('sessionNotes').value.trim();
   if (!notes) { showToast('Escribí la evolución de la sesión', 'error'); return; }
+  const date = document.getElementById('sessionDate').value;
+  const time = document.getElementById('sessionTime').value;
+  if (!DateUtil.parseLocal(date) || !/^([01]\d|2[0-3]):[0-5]\d$/.test(time)) {
+    showToast('Ingresá una fecha y una hora válidas', 'error');
+    return;
+  }
 
   const session = {
     id: DB.id(),
     patientId,
-    date: document.getElementById('sessionDate').value,
-    time: document.getElementById('sessionTime').value,
+    date,
+    time,
     notes,
     authorId: user.id,
     authorName: `${user.name} (${user.profession || 'Profesional'})`,
@@ -388,6 +394,7 @@ async function saveSession(patientId) {
     showToast(error.message || 'No se pudo guardar la evolución cifrada', 'error');
     return;
   }
+  refreshLocalNotifications();
   document.querySelector('.modal-overlay').remove();
   showToast('Evolución guardada', 'success');
   renderPatientDetail(patientId);
@@ -403,27 +410,27 @@ function showEditPatientModal(id) {
     `
     <div class="form-group">
       <label class="form-label">Nombre y apellido</label>
-      <input type="text" id="editPatientName" class="form-input" value="${patient.name}">
+      <input type="text" id="editPatientName" class="form-input" value="${escapeHTML(patient.name)}">
     </div>
     <div style="display:grid;grid-template-columns:1fr 1fr;gap:0.75rem">
       <div class="form-group">
         <label class="form-label">DNI</label>
-        <input type="text" id="editPatientDni" class="form-input" value="${patient.dni || ''}">
+        <input type="text" id="editPatientDni" class="form-input" value="${escapeHTML(patient.dni || '')}">
       </div>
       <div class="form-group">
         <label class="form-label">Teléfono (WhatsApp)</label>
-        <input type="tel" id="editPatientPhone" class="form-input" value="${patient.phone || ''}">
+        <input type="tel" id="editPatientPhone" class="form-input" value="${escapeHTML(patient.phone || '')}">
       </div>
     </div>
     <div class="form-group">
       <label class="form-label">Email</label>
-      <input type="email" id="editPatientEmail" class="form-input" value="${patient.email || ''}">
+      <input type="email" id="editPatientEmail" class="form-input" value="${escapeHTML(patient.email || '')}">
     </div>
     <div style="display:grid;grid-template-columns:1fr 1fr;gap:0.75rem">
       <div class="form-group">
         <label class="form-label">Tipo de atención</label>
         <select id="editPatientPaymentType" class="form-select">
-          <option value="particular" ${patient.paymentType === 'particular' ? 'selected' : ''}>Particular</option>
+          <option value="particular" ${patient.paymentType !== 'obra_social' ? 'selected' : ''}>Particular</option>
           <option value="obra_social" ${patient.paymentType === 'obra_social' ? 'selected' : ''}>Obra Social</option>
         </select>
       </div>
@@ -439,11 +446,11 @@ function showEditPatientModal(id) {
     </div>
     <div class="form-group" id="editObraSocialGroup" style="${patient.paymentType !== 'obra_social' ? 'display:none' : ''}">
       <label class="form-label">Nombre de la Obra Social</label>
-      <input type="text" id="editPatientObraSocial" class="form-input" value="${patient.obraSocial || ''}">
+      <input type="text" id="editPatientObraSocial" class="form-input" value="${escapeHTML(patient.obraSocial || '')}">
     </div>
     <div class="form-group">
       <label class="form-label">Observaciones</label>
-      <textarea id="editPatientNotes" class="form-input">${patient.notes || ''}</textarea>
+      <textarea id="editPatientNotes" class="form-input">${escapeHTML(patient.notes || '')}</textarea>
     </div>
     `,
     `

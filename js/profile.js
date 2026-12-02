@@ -6,6 +6,29 @@ function renderProfile() {
   const biometricAvailable = window.CoSessionBiometric && BiometricLogin.isAvailable();
   const notificationsAvailable = LocalNotifications.isAvailable();
   const notificationsEnabled = notificationsAvailable && LocalNotifications.areEnabled();
+  const notificationPreferences = DB.getNotificationPreferences();
+  const notificationCategories = [
+    {
+      enabledKey: 'sessionReminderEnabled', delaysKey: 'sessionReminderDelays',
+      title: 'Recordatorios de turnos', description: 'Avisos antes del horario de cada turno.',
+      delays: [['24h', '24 horas antes'], ['1h', '1 hora antes'], ['30m', '30 minutos antes'], ['10m', '10 minutos antes']]
+    },
+    {
+      enabledKey: 'sessionNoteReminderEnabled', delaysKey: 'sessionNoteReminderDelays',
+      title: 'Evoluciones pendientes', description: 'Avisos después del horario del turno si todavía no registraste una evolución ese día.',
+      delays: [['1h', '1 hora después'], ['24h', '24 horas después'], ['48h', '48 horas después']]
+    },
+    {
+      enabledKey: 'paymentReminderEnabled', delaysKey: 'paymentReminderDelays',
+      title: 'Comprobantes sin cobrar', description: 'Avisos mientras el comprobante siga pendiente de cobro.',
+      delays: [['24h', '24 horas después'], ['72h', '3 días después'], ['7d', '7 días después']]
+    },
+    {
+      enabledKey: 'arcaReminderEnabled', delaysKey: 'arcaReminderDelays',
+      title: 'Comprobantes pendientes de ARCA', description: 'Avisos para revisar si registraste la emisión fiscal.',
+      delays: [['30m', '30 minutos después'], ['24h', '24 horas después'], ['48h', '48 horas después']]
+    }
+  ];
   const biometricSection = window.CoSessionBiometric ? `
     <div class="section-card">
       <div class="section-card-header"><h2>${Icons.fingerprint} Acceso con huella</h2></div>
@@ -23,13 +46,17 @@ function renderProfile() {
   const notificationSection = notificationsAvailable ? `
     <div class="section-card">
       <div class="section-card-header"><h2>${Icons.bell} Notificaciones locales</h2></div>
-      <div class="section-card-body biometric-settings">
+      <div class="section-card-body profile-notifications">
+        <p>Activá cada grupo y elegí los plazos para definir cuántas veces querés recibir cada aviso.</p>
         <p>${notificationsEnabled
-          ? 'Las notificaciones del sistema están activadas. Los turnos avisan 30 minutos antes.'
+          ? 'Las notificaciones del sistema están activadas en este dispositivo.'
           : 'Activá las notificaciones para recibir avisos de turnos y facturas aunque la app esté cerrada.'}</p>
         ${notificationsEnabled
           ? '<span class="badge badge-green">Activadas</span>'
           : '<button class="btn btn-primary btn-sm" onclick="enableLocalNotifications()">Activar notificaciones</button>'}
+        <div class="notification-categories">
+          ${notificationCategories.map(category => renderNotificationCategory(category, notificationPreferences)).join('')}
+        </div>
       </div>
     </div>` : '';
 
@@ -95,6 +122,64 @@ function renderProfile() {
     ${biometricSection}
     ${notificationSection}`;
   document.getElementById('app').innerHTML = Components.appLayout('perfil', content);
+}
+
+function renderNotificationCategory(category, preferences) {
+  const enabled = preferences[category.enabledKey];
+  const enabledCount = category.delays.filter(([key]) => preferences[category.delaysKey][key]).length;
+  return `
+    <section class="notification-category">
+      <label class="notification-category-toggle">
+        <input type="checkbox" ${enabled ? 'checked' : ''}
+          onchange="updateNotificationEnabled('${category.enabledKey}', this.checked)">
+        <span><strong>${escapeHTML(category.title)}</strong><small>${escapeHTML(category.description)}</small></span>
+      </label>
+      <div class="notification-delay-options" aria-label="Frecuencia de ${escapeHTML(category.title)}">
+        ${category.delays.map(([key, label]) => `
+          <label>
+            <input type="checkbox" ${preferences[category.delaysKey][key] ? 'checked' : ''}
+              ${enabled ? '' : 'disabled'}
+              onchange="updateNotificationDelay('${category.delaysKey}', '${key}', this.checked)">
+            <span>${escapeHTML(label)}</span>
+          </label>`).join('')}
+      </div>
+      <small class="notification-count">${enabledCount} ${enabledCount === 1 ? 'aviso seleccionado' : 'avisos seleccionados'}</small>
+    </section>`;
+}
+
+async function updateNotificationEnabled(key, enabled) {
+  if (!['sessionReminderEnabled', 'sessionNoteReminderEnabled', 'paymentReminderEnabled', 'arcaReminderEnabled'].includes(key)) return;
+  const preferences = DB.getNotificationPreferences();
+  preferences[key] = enabled;
+  try {
+    await DB.saveNotificationPreferences(preferences);
+    await LocalNotifications.sync();
+    showToast(enabled ? 'Tipo de aviso activado' : 'Tipo de aviso desactivado', 'success');
+    renderProfile();
+  } catch (error) {
+    showToast(error.message || 'No se pudo guardar la preferencia', 'error');
+    renderProfile();
+  }
+}
+
+async function updateNotificationDelay(group, delay, enabled) {
+  const allowed = {
+    sessionReminderDelays: ['24h', '1h', '30m', '10m'],
+    sessionNoteReminderDelays: ['1h', '24h', '48h'],
+    paymentReminderDelays: ['24h', '72h', '7d'],
+    arcaReminderDelays: ['30m', '24h', '48h']
+  };
+  if (!allowed[group] || !allowed[group].includes(delay)) return;
+  const preferences = DB.getNotificationPreferences();
+  preferences[group][delay] = enabled;
+  try {
+    await DB.saveNotificationPreferences(preferences);
+    await LocalNotifications.sync();
+    renderProfile();
+  } catch (error) {
+    showToast(error.message || 'No se pudo guardar la frecuencia', 'error');
+    renderProfile();
+  }
 }
 
 async function saveProfile(event) {

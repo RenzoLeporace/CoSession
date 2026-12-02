@@ -1,10 +1,11 @@
 /* ===== COSESIÓN APP WORKSPACE – TOP NAVBAR + MOBILE APP BAR ===== */
 .app-shell {
   min-height: 100vh;
+  min-height: 100dvh;
   display: flex;
   flex-direction: column;
   background: var(--bg-page);
-  padding-bottom: 4.5rem;
+  padding-bottom: calc(4.5rem + env(safe-area-inset-bottom, 0px));
 }
 
 @media (min-width: 960px) {
@@ -138,7 +139,8 @@
   border-top: 1px solid var(--border-card);
   display: grid;
   grid-template-columns: repeat(4, 1fr);
-  padding: 0.35rem 0.25rem;
+  padding: 0.35rem 0.25rem max(0.35rem, env(safe-area-inset-bottom, 0px));
+  min-height: calc(4.1rem + env(safe-area-inset-bottom, 0px));
   box-shadow: 0 -4px 16px rgba(11, 31, 21, 0.08);
 }
 
@@ -196,6 +198,62 @@
   color: var(--ink-3);
   margin-top: 0.15rem;
 }
+
+.notification-categories {
+  display: grid;
+  gap: 0.85rem;
+  margin-top: 0.5rem;
+}
+
+.profile-notifications {
+  display: grid;
+  gap: 1rem;
+}
+
+.notification-category {
+  padding: 1rem;
+  border: 1px solid var(--border-soft);
+  border-radius: var(--r-md);
+  background: var(--bg-cream);
+}
+
+.notification-category-toggle,
+.notification-delay-options label {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.65rem;
+  color: var(--ink-2);
+  cursor: pointer;
+}
+
+.notification-category-toggle input,
+.notification-delay-options input {
+  width: 1.1rem;
+  height: 1.1rem;
+  flex: 0 0 auto;
+  margin-top: 0.15rem;
+  accent-color: var(--green-700);
+}
+
+.notification-category-toggle span {
+  display: grid;
+  gap: 0.15rem;
+}
+
+.notification-category-toggle strong { color: var(--green-900); }
+.notification-category-toggle small,
+.notification-count { color: var(--ink-3); font-size: 0.8rem; }
+
+.notification-delay-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.7rem 1.1rem;
+  margin: 0.8rem 0 0 1.75rem;
+}
+
+.notification-delay-options label { align-items: center; font-size: 0.82rem; }
+.notification-delay-options input { margin-top: 0; }
+.notification-count { display: block; margin: 0.6rem 0 0 1.75rem; }
 
 /* --- Stats Strip --- */
 .stats-grid {

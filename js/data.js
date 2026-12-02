@@ -29,8 +29,19 @@ const COMMUNITY_ROLES = {
   }
 };
 
+const NOTIFICATION_DEFAULTS = {
+  sessionReminderEnabled: true,
+  sessionReminderDelays: { '24h': false, '1h': false, '30m': true, '10m': false },
+  sessionNoteReminderEnabled: false,
+  sessionNoteReminderDelays: { '1h': true, '24h': false, '48h': false },
+  paymentReminderEnabled: false,
+  paymentReminderDelays: { '24h': true, '72h': true, '7d': false },
+  arcaReminderEnabled: true,
+  arcaReminderDelays: { '30m': true, '24h': true, '48h': true }
+};
+
 function escapeHTML(value) {
-  return String(value || '').replace(/[&<>"']/g, character => ({
+  return String(value ?? '').replace(/[&<>"']/g, character => ({
     '&': '&amp;',
     '<': '&lt;',
     '>': '&gt;',
@@ -398,32 +409,33 @@ const DB = {
     });
   },
   getNotificationPreferences() {
-    const preferences = this._vault.notificationPreferences || {};
-    const delays = preferences.arcaReminderDelays || {};
-    return {
-      arcaReminderEnabled: preferences.arcaReminderEnabled !== false,
-      arcaReminderDelays: {
-        '30m': delays['30m'] !== false,
-        '24h': delays['24h'] !== false,
-        '48h': delays['48h'] !== false
-      }
-    };
+    const saved = this._vault.notificationPreferences || {};
+    return Object.fromEntries(Object.entries(NOTIFICATION_DEFAULTS).map(([key, defaults]) => {
+      if (typeof defaults === 'boolean') return [key, saved[key] === undefined ? defaults : saved[key] !== false];
+      const savedDelays = saved[key] || {};
+      return [key, Object.fromEntries(Object.entries(defaults).map(([delay, enabled]) => [
+        delay,
+        savedDelays[delay] === undefined ? enabled : savedDelays[delay] !== false
+      ]))];
+    }));
   },
   async saveNotificationPreferences(preferences) {
     await this._updateVault(vault => {
-      const current = vault.notificationPreferences || {};
-      const currentDelays = current.arcaReminderDelays || {};
-      const nextDelays = preferences.arcaReminderDelays || {};
-      vault.notificationPreferences = {
-        arcaReminderEnabled: preferences.arcaReminderEnabled === undefined
-          ? current.arcaReminderEnabled !== false
-          : preferences.arcaReminderEnabled !== false,
-        arcaReminderDelays: {
-          '30m': nextDelays['30m'] === undefined ? currentDelays['30m'] !== false : nextDelays['30m'] !== false,
-          '24h': nextDelays['24h'] === undefined ? currentDelays['24h'] !== false : nextDelays['24h'] !== false,
-          '48h': nextDelays['48h'] === undefined ? currentDelays['48h'] !== false : nextDelays['48h'] !== false
+      const current = this.getNotificationPreferences();
+      const merged = { ...current };
+      Object.keys(NOTIFICATION_DEFAULTS).forEach(key => {
+        if (typeof NOTIFICATION_DEFAULTS[key] === 'boolean') {
+          if (preferences[key] !== undefined) merged[key] = preferences[key] !== false;
+          return;
         }
-      };
+        merged[key] = { ...current[key] };
+        Object.keys(NOTIFICATION_DEFAULTS[key]).forEach(delay => {
+          if (preferences[key] && preferences[key][delay] !== undefined) {
+            merged[key][delay] = preferences[key][delay] !== false;
+          }
+        });
+      });
+      vault.notificationPreferences = merged;
     });
   },
 
@@ -486,30 +498,45 @@ function showToast(message, type = 'success') {
 }
 
 const DateUtil = {
+  parseLocal(dateStr) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(dateStr || '')) return null;
+    const [year, month, day] = dateStr.split('-').map(Number);
+    const date = new Date(year, month - 1, day, 12);
+    return date.getFullYear() === year && date.getMonth() === month - 1 && date.getDate() === day
+      ? date
+      : null;
+  },
+  toLocalISO(date) {
+    return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+  },
   format(dateStr) {
-    const d = new Date(dateStr + 'T12:00:00');
+    const d = this.parseLocal(dateStr);
+    if (!d) return 'Fecha inválida';
     const days = ['Domingo', 'Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado'];
     const months = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
     return `${days[d.getDay()]} ${d.getDate()} de ${months[d.getMonth()]}`;
   },
-  today() { return new Date().toISOString().split('T')[0]; },
+  today() { return this.toLocalISO(new Date()); },
   addDays(dateStr, n) {
-    const d = new Date(dateStr + 'T12:00:00');
+    const d = this.parseLocal(dateStr);
+    if (!d || !Number.isFinite(n)) return this.today();
     d.setDate(d.getDate() + n);
-    return d.toISOString().split('T')[0];
+    return this.toLocalISO(d);
   },
   formatShort(dateStr) {
-    const d = new Date(dateStr + 'T12:00:00');
+    const d = this.parseLocal(dateStr);
+    if (!d) return '—';
     return `${d.getDate()}/${d.getMonth() + 1}/${d.getFullYear()}`;
   }
 };
 
 const avatarColors = ['green', 'teal', 'blue', 'amber'];
 function getAvatarColor(name) {
+  name = String(name || '');
   let hash = 0;
   for (let i = 0; i < name.length; i++) hash = name.charCodeAt(i) + ((hash << 5) - hash);
   return avatarColors[Math.abs(hash) % avatarColors.length];
 }
 function getInitials(name) {
-  return name.split(' ').slice(0, 2).map(w => w[0]).join('').toUpperCase();
+  return String(name || '').trim().split(/\s+/).filter(Boolean).slice(0, 2).map(w => w[0]).join('').toUpperCase() || '?';
 }

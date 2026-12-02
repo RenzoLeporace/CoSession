@@ -30,16 +30,26 @@ public final class ReminderReceiver extends BroadcastReceiver {
         if (!NotificationManagerCompat.from(context).areNotificationsEnabled()) return;
 
         createChannel(context);
-        boolean isSession = "session".equals(kind);
-        String title = isSession ? "Sesión próxima" : "Factura pendiente en ARCA";
+        String title;
         String message;
-        if (isSession) {
-            message = "Tenés una sesión agendada en 30 minutos.";
+        if (kind != null && kind.startsWith("session_note_")) {
+            title = "Evolución pendiente";
+            message = "Revisá si registraste la evolución de una sesión reciente.";
+        } else if (kind != null && kind.startsWith("session_")) {
+            title = "Sesión próxima";
+            String lead = kind.substring("session_".length());
+            message = "Tenés una sesión agendada dentro de " + readableDelay(lead) + ".";
+        } else if (kind != null && kind.startsWith("payment_")) {
+            title = "Cobro pendiente";
+            message = "Hay un comprobante pendiente de cobro. Revisá tu historial de facturación.";
         } else if ("arca_30m".equals(kind)) {
+            title = "Factura pendiente en ARCA";
             message = "Hace 30 minutos registraste este comprobante. Revisá si ya lo emitiste en ARCA.";
         } else if ("arca_24h".equals(kind)) {
+            title = "Factura pendiente en ARCA";
             message = "Recordatorio de 24 horas: revisá si emitiste este comprobante en ARCA.";
         } else {
+            title = "Factura pendiente en ARCA";
             message = "Recordatorio de 48 horas: revisá si emitiste este comprobante en ARCA.";
         }
         Intent openApp = new Intent(context, MainActivity.class);
@@ -64,6 +74,13 @@ public final class ReminderReceiver extends BroadcastReceiver {
         } catch (SecurityException | IllegalStateException error) {
             android.util.Log.e("CoSesionNotifications", "No se pudo mostrar el aviso", error);
         }
+    }
+
+    private String readableDelay(String delay) {
+        if ("24h".equals(delay)) return "24 horas";
+        if ("1h".equals(delay)) return "1 hora";
+        if ("10m".equals(delay)) return "10 minutos";
+        return "30 minutos";
     }
 
     private void createChannel(Context context) {

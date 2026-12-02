@@ -85,7 +85,7 @@ const AppAgenda = {
     }
 
     const patientOptions = patients.map(p =>
-      `<option value="${p.id}">${p.name} (${p.paymentType === 'obra_social' ? 'O.S.' : 'Particular'})</option>`
+      `<option value="${escapeHTML(p.id)}">${escapeHTML(p.name)} (${p.paymentType === 'obra_social' ? 'O.S.' : 'Particular'})</option>`
     ).join('');
 
     const modalHtml = Components.modal(
@@ -101,11 +101,11 @@ const AppAgenda = {
       <div style="display:grid;grid-template-columns:1fr 1fr;gap:0.75rem">
         <div class="form-group">
           <label class="form-label">Fecha</label>
-          <input type="date" id="apptDate" class="form-input" value="${this.currentDate}">
+          <input type="date" id="apptDate" class="form-input" value="${escapeHTML(this.currentDate)}" required>
         </div>
         <div class="form-group">
           <label class="form-label">Hora exacta (al minuto)</label>
-          <input type="time" id="apptTime" class="form-input" value="${defaultTime || '16:20'}" step="60">
+          <input type="time" id="apptTime" class="form-input" value="${escapeHTML(defaultTime || '16:20')}" step="60" required>
         </div>
       </div>
       <div class="form-group">
@@ -122,7 +122,7 @@ const AppAgenda = {
         </div>
         <div class="form-group">
           <label class="form-label">Monto privado ($)</label>
-          <input type="number" id="apptAmount" class="form-input" placeholder="Opcional (privado)">
+          <input type="number" id="apptAmount" class="form-input" min="0" step="0.01" placeholder="Opcional (privado)">
         </div>
       </div>
       <div class="form-group">
@@ -157,15 +157,28 @@ const AppAgenda = {
       return;
     }
 
+    const date = document.getElementById('apptDate').value;
+    const time = document.getElementById('apptTime').value;
+    const amountInput = document.getElementById('apptAmount').value.trim();
+    const amount = amountInput === '' ? '' : Number(amountInput);
+    if (!DateUtil.parseLocal(date) || !/^([01]\d|2[0-3]):[0-5]\d$/.test(time)) {
+      showToast('Ingresá una fecha y una hora válidas', 'error');
+      return;
+    }
+    if (amountInput && (!Number.isFinite(amount) || amount < 0)) {
+      showToast('El monto debe ser un número igual o mayor a cero', 'error');
+      return;
+    }
+
     const user = DB.getUser();
     const appointment = {
       id: DB.id(),
       patientId,
-      date: document.getElementById('apptDate').value,
-      time: document.getElementById('apptTime').value,
+      date,
+      time,
       service: document.getElementById('apptService').value.trim(),
       paymentType: document.getElementById('apptPaymentType').value,
-      amount: document.getElementById('apptAmount').value.trim(),
+      amount,
       paid: document.getElementById('apptPaid').checked,
       createdBy: user.id,
       createdAt: new Date().toISOString()
@@ -206,18 +219,18 @@ const AppAgenda = {
       'Detalle del turno',
       `
       <div class="patient-info-grid">
-        <div class="patient-info-item"><label>Paciente</label><span>${name}</span></div>
+        <div class="patient-info-item"><label>Paciente</label><span>${escapeHTML(name)}</span></div>
         <div class="patient-info-item"><label>Fecha y hora</label><span>${DateUtil.formatShort(appt.date)} · ${appt.time}</span></div>
-        <div class="patient-info-item"><label>Servicio</label><span>${appt.service || 'Sesión'}</span></div>
+        <div class="patient-info-item"><label>Servicio</label><span>${escapeHTML(appt.service || 'Sesión')}</span></div>
         <div class="patient-info-item"><label>Cobertura</label><span>${typeLabel}</span></div>
-        <div class="patient-info-item"><label>Estado de cobro (privado)</label><span>${appt.paid ? 'Pagado ✓' : 'Pendiente'}${appt.amount ? ' · $' + appt.amount : ''}</span></div>
+        <div class="patient-info-item"><label>Estado de cobro (privado)</label><span>${appt.paid ? 'Pagado ✓' : 'Pendiente'}${appt.amount !== '' && appt.amount != null ? ' · $' + escapeHTML(appt.amount) : ''}</span></div>
       </div>
 
       <div style="background:var(--green-50);padding:1rem;border-radius:var(--r-md);border:1px solid var(--border-card)">
         <div style="font-size:0.82rem;font-weight:700;color:var(--green-900);margin-bottom:0.5rem">Enviar recordatorio al paciente</div>
         <div style="display:flex;gap:0.5rem;flex-wrap:wrap">
-          <a href="${waLink}" target="_blank" rel="noopener" class="btn btn-primary btn-sm">${Icons.phone} WhatsApp</a>
-          <a href="${mailLink}" class="btn btn-outline btn-sm">${Icons.mail} Email</a>
+          <a href="${escapeHTML(waLink)}" target="_blank" rel="noopener noreferrer" class="btn btn-primary btn-sm">${Icons.phone} WhatsApp</a>
+          <a href="${escapeHTML(mailLink)}" class="btn btn-outline btn-sm">${Icons.mail} Email</a>
         </div>
       </div>
       `,

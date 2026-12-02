@@ -1,11 +1,28 @@
 /* ===== ANDROID LOCAL REMINDERS ===== */
 const LocalNotifications = {
-  SESSION_LEAD_MINUTES: 30,
-  ARCA_REMINDER_DELAYS: [
-    { id: '30m', kind: 'arca_30m', milliseconds: 30 * 60 * 1000 },
-    { id: '24h', kind: 'arca_24h', milliseconds: 24 * 60 * 60 * 1000 },
-    { id: '48h', kind: 'arca_48h', milliseconds: 48 * 60 * 60 * 1000 }
-  ],
+  REMINDER_DELAYS: {
+    session: [
+      { id: '24h', milliseconds: 24 * 60 * 60 * 1000 },
+      { id: '1h', milliseconds: 60 * 60 * 1000 },
+      { id: '30m', milliseconds: 30 * 60 * 1000 },
+      { id: '10m', milliseconds: 10 * 60 * 1000 }
+    ],
+    sessionNote: [
+      { id: '1h', milliseconds: 60 * 60 * 1000 },
+      { id: '24h', milliseconds: 24 * 60 * 60 * 1000 },
+      { id: '48h', milliseconds: 48 * 60 * 60 * 1000 }
+    ],
+    payment: [
+      { id: '24h', milliseconds: 24 * 60 * 60 * 1000 },
+      { id: '72h', milliseconds: 72 * 60 * 60 * 1000 },
+      { id: '7d', milliseconds: 7 * 24 * 60 * 60 * 1000 }
+    ],
+    arca: [
+      { id: '30m', kind: 'arca_30m', milliseconds: 30 * 60 * 1000 },
+      { id: '24h', kind: 'arca_24h', milliseconds: 24 * 60 * 60 * 1000 },
+      { id: '48h', kind: 'arca_48h', milliseconds: 48 * 60 * 60 * 1000 }
+    ]
+  },
   _pending: new Map(),
   _nextRequestId: 0,
 
@@ -31,28 +48,69 @@ const LocalNotifications = {
     const now = Date.now();
     const reminders = [];
 
+    const preferences = DB.getNotificationPreferences();
     DB.getAppointments().forEach(appointment => {
+      if (!preferences.sessionReminderEnabled) return;
       const start = this._appointmentTime(appointment);
       if (start === null || start <= now) return;
-      reminders.push({
-        id: `session:${appointment.id}`,
-        kind: 'session',
-        triggerAt: start - this.SESSION_LEAD_MINUTES * 60 * 1000
-      });
+      const selected = this.REMINDER_DELAYS.session.filter(delay => preferences.sessionReminderDelays[delay.id]);
+      const upcoming = selected.filter(delay => start - delay.milliseconds > now);
+      const overdue = selected.filter(delay => start - delay.milliseconds <= now);
+      const chosen = [...upcoming, ...overdue.slice(-1)];
+      chosen.forEach(delay => reminders.push({
+        id: `session:${appointment.id}:${delay.id}`,
+        kind: `session_${delay.id}`,
+        triggerAt: Math.max(start - delay.milliseconds, now + 1000)
+      }));
     });
 
-    const preferences = DB.getNotificationPreferences();
+    if (preferences.sessionNoteReminderEnabled) {
+      const documented = new Set(DB.getSessions().map(session => `${session.patientId}:${session.date}`));
+      DB.getAppointments().forEach(appointment => {
+        const start = this._appointmentTime(appointment);
+        if (start === null || documented.has(`${appointment.patientId}:${appointment.date}`)) return;
+        this.REMINDER_DELAYS.sessionNote.forEach(delay => {
+          if (!preferences.sessionNoteReminderDelays[delay.id]) return;
+          const triggerAt = start + delay.milliseconds;
+          if (triggerAt > now) reminders.push({
+            id: `session-note:${appointment.id}:${delay.id}`,
+            kind: `session_note_${delay.id}`,
+            triggerAt
+          });
+        });
+      });
+    }
+
+    if (preferences.paymentReminderEnabled) {
+      DB.getInvoices().forEach(invoice => {
+        if (invoice.status !== 'pending') return;
+        const createdAt = Date.parse(invoice.createdAt || '');
+        if (!Number.isFinite(createdAt)) return;
+        this.REMINDER_DELAYS.payment.forEach(delay => {
+          if (!preferences.paymentReminderDelays[delay.id]) return;
+          const triggerAt = createdAt + delay.milliseconds;
+          if (triggerAt > now) reminders.push({
+            id: `payment:${invoice.id}:${delay.id}`,
+            kind: `payment_${delay.id}`,
+            triggerAt
+          });
+        });
+      });
+    }
+
     if (preferences.arcaReminderEnabled) {
       DB.getInvoices().forEach(invoice => {
         if (invoice.arcaIssued) return;
         const createdAt = Date.parse(invoice.createdAt || '');
         if (!Number.isFinite(createdAt)) return;
-        this.ARCA_REMINDER_DELAYS.forEach(delay => {
-          if (preferences.arcaReminderDelays[delay.id]) {
+        this.REMINDER_DELAYS.arca.forEach(delay => {
+          const triggerAt = createdAt + delay.milliseconds;
+          // Do not replay stale reminders when notifications are enabled later.
+          if (preferences.arcaReminderDelays[delay.id] && triggerAt > now) {
             reminders.push({
               id: `arca:${invoice.id}:${delay.id}`,
               kind: delay.kind,
-              triggerAt: createdAt + delay.milliseconds
+              triggerAt
             });
           }
         });

@@ -15,7 +15,7 @@ La aplicación está publicada en [GitHub Pages](https://renzoleporace.github.io
 - **Evoluciones por sesión**: Registro clínico de qué se trabajó en cada encuentro.
 - **Comunidades con aprobación**: Un usuario crea la comunidad como coordinador. Los ingresos por código quedan pendientes hasta que el coordinador los acepte.
 - **Roles y permisos**: Coordinador, Profesional, Analista, Recepcionista y Observador. Solo el coordinador administra solicitudes y roles; los permisos también limitan el acceso a agenda, facturación, directorio y fichas clínicas.
-- **Recordatorios**: Envío rápido de recordatorio por WhatsApp o Email.
+- **Recordatorios configurables en Android**: Turnos, evoluciones pendientes, comprobantes sin cobrar y comprobantes pendientes de ARCA. Cada grupo se puede activar o desactivar y permite elegir plazos; cada plazo seleccionado programa un aviso.
 - **Instalable en el celular**: Soporte PWA (`manifest.json`).
 
 ## Seguridad y alcance de la demo
@@ -34,6 +34,6 @@ La aplicación está publicada en [GitHub Pages](https://renzoleporace.github.io
 - Desde Windows, abrí una terminal en `android` y ejecutá `.\gradlew.bat assembleDebug` (o abrí esa carpeta en Android Studio). El APK de prueba queda en `android/app/build/outputs/apk/debug/app-debug.apk`.
 - La aplicación empaqueta los archivos web y los sirve desde un origen HTTPS local; no necesita conexión a internet para funcionar. Para instalar el APK con ADB, desde `android`: `adb install -r app/build/outputs/apk/debug/app-debug.apk`.
 - Para activar la huella, iniciá sesión, abrí Perfil y confirmá la contraseña de CoSesión. La credencial queda cifrada con una clave de Android Keystore que exige biometría fuerte para cada uso. Si la huella deja de estar disponible, se puede ingresar con contraseña y volver a configurar el acceso.
-- En Perfil podés habilitar las notificaciones del sistema. La APK avisa 30 minutos antes de una sesión y, si un comprobante sigue sin marcarse como emitido en ARCA, recuerda a los 30 minutos, 24 y 48 horas desde su registro. En Facturación se pueden desactivar los tres avisos juntos o cada plazo por separado. Android puede demorar avisos por ahorro de batería.
+- En Perfil podés habilitar las notificaciones del sistema y configurar por separado los avisos de turnos (24 h, 1 h, 30 min o 10 min antes), evoluciones pendientes (1, 24 o 48 h después del turno), cobros pendientes (24 h, 3 o 7 días después del registro) y emisión en ARCA (30 min, 24 o 48 h después). Cada plazo seleccionado agrega un aviso; los avisos de cobro y evolución se cancelan al registrar el cambio correspondiente. Android puede demorar avisos por ahorro de batería.
 - La cuenta y los datos de la APK se guardan por separado de los del navegador/GitHub Pages. No se sincronizan ni se migran automáticamente; hay que crear o abrir la cuenta en la APK.
 - El APK es una compilación de depuración, adecuada para instalar y probar, no una publicación firmada para Play Store.

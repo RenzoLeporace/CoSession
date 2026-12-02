@@ -61,6 +61,20 @@
 
 html { scroll-behavior: smooth; }
 
+:focus-visible {
+  outline: 3px solid var(--green-500);
+  outline-offset: 3px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    scroll-behavior: auto !important;
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
 body {
   font-family: var(--font-sans);
   color: var(--ink-1);
@@ -341,7 +355,8 @@ textarea.form-input {
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 1rem;
+  padding: max(1rem, env(safe-area-inset-top)) 1rem max(1rem, env(safe-area-inset-bottom));
+  overscroll-behavior: contain;
 }
 
 .modal {
@@ -351,7 +366,8 @@ textarea.form-input {
   box-shadow: var(--shadow-pop);
   width: 100%;
   max-width: 32rem;
-  max-height: 90vh;
+  max-height: min(90vh, 48rem);
+  max-height: min(90dvh, 48rem);
   overflow-y: auto;
 }
 
